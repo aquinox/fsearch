@@ -43,6 +43,12 @@ What's different from upstream:
   `date:15-3-2025`, `date:>2024`, `jpg|png`, `size:gigantic`, `size:>1.5gb`, `startwith:IMG`, `endwith:.mov`,
   `wfn:`, `infolder:`, `zip:`, `exe:`, `pic:`, `video:`, `folder:`. Field names work in any case. Dutch works too:
   `datum:vorigjaar`, `map:`, `foto:`, `date:vandaag`, `date:afgelopen2weken`.
+- **Thumbnails instead of the list:** the button next to the filter, View > Small / Medium / Large / Extra Large
+  Thumbnails, or Ctrl+Shift+1...4 like in Everything (Ctrl+Shift+6 back to the list). Ctrl + mouse wheel changes the
+  size. Works for pictures, camera RAW files (ARW, DNG, CR2, NEF, RAF, RW2, ... using the preview the camera stores in
+  the file), and videos (with `ffmpegthumbnailer` installed, also Insta360/GoPro/DJI files). The file's icon is shown
+  until its thumbnail is ready. Thumbnails are kept in `~/.cache/fsearch/thumbnails`; Preferences > Interface can
+  remove the ones not viewed for a number of days and clear them all.
 - **Recent searches and undo:** click the magnifying glass in the search field (or press Alt+Down) for your last
   searches; Ctrl+Z / Ctrl+Y undo and redo changes in the search field, a word at a time. How many searches are kept
   is set under Preferences > Search (0 keeps none).

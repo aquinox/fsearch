@@ -1,3 +1,18 @@
+fsearch (1:0.3+aquinox7) noble; urgency=medium
+
+  * Thumbnail view: button next to the filter, View menu, Ctrl+Shift+1...4
+    (Ctrl+Shift+6 back to the list), Ctrl + mouse wheel for the size.
+  * Thumbnails of pictures, camera RAW files (embedded previews: ARW, DNG,
+    CR2, NEF, RAF, RW2, PEF, ...) and videos (system thumbnailers such as
+    ffmpegthumbnailer), made in the background, visible ones first.
+  * Thumbnails stored in ~/.cache/fsearch/thumbnails (freedesktop.org
+    format); the file manager's thumbnails are used too. Preferences can
+    remove thumbnails not viewed for N days and clear them all.
+  * View > Sort By, for sorting without column headers.
+  * Recommends ffmpegthumbnailer, librsvg2-common and webp-pixbuf-loader.
+
+ -- aquinox <20802581+aquinox@users.noreply.github.com>  Wed, 16 Dec 2026 23:30:00 +0100
+
 fsearch (1:0.3+aquinox6) noble; urgency=medium
 
   * Search field: Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo, grouped

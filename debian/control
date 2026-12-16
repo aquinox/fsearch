@@ -7,6 +7,8 @@ Build-Depends:
     appstream,
     build-essential,
     itstool,
+    libcairo2-dev,
+    libgdk-pixbuf-2.0-dev,
     libglib2.0-dev,
     libgtk-3-dev,
     libicu-dev,
@@ -24,13 +26,18 @@ Architecture: any
 Replaces: fsearch-trunk
 Breaks: fsearch-trunk
 Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: ffmpegthumbnailer, librsvg2-common, webp-pixbuf-loader
+Suggests: heif-gdk-pixbuf
 Description: A fast graphical file search utility (unofficial aquinox build)
     FSearch is a fast file search utility, based on GTK3.
     It supports regular expressions, wildcards, fast sorting,
     instant results with millions of files and more.
     .
     This is an unofficial build of the FSearch development version by
-    aquinox, not by the FSearch author. It adds sorting folders and files
-    together (largest folders first when sorting by size), running in the
-    background, monitoring new folders by default, parallel scanning,
-    dragging results into other applications and Ctrl+C from the search field.
+    aquinox, not by the FSearch author. It adds a thumbnail view (also for
+    camera RAW files and videos), Everything's search syntax, recent searches
+    and undo in the search field, quick rescans of large drives, mounting all
+    external drives, sorting folders and files together (largest folders
+    first when sorting by size), running in the background, parallel
+    scanning, dragging results into other applications and Ctrl+C from the
+    search field.
