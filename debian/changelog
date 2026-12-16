@@ -1,3 +1,14 @@
+fsearch (1:0.3+aquinox2) noble; urgency=medium
+
+  * Drag selected results from the Name column into other applications.
+  * Ctrl+C in the search field copies the selected results when no text is
+    selected, so search, Ctrl+C, paste in the file manager works.
+  * Copied files can be kept by a clipboard manager after FSearch quits.
+  * Epoch 1: installs over any other FSearch package (e.g. from the official
+    PPA) and isn't replaced by its updates.
+
+ -- aquinox <20802581+aquinox@users.noreply.github.com>  Wed, 16 Dec 2026 10:30:00 +0100
+
 fsearch (0.3+aquinox1) noble; urgency=medium
 
   * Unofficial build of FSearch master (4113a5b, 8 Dec 2026) with:

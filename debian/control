@@ -32,4 +32,5 @@ Description: A fast graphical file search utility (unofficial aquinox build)
     This is an unofficial build of the FSearch development version by
     aquinox, not by the FSearch author. It adds sorting folders and files
     together (largest folders first when sorting by size), running in the
-    background, monitoring new folders by default and parallel scanning.
+    background, monitoring new folders by default, parallel scanning,
+    dragging results into other applications and Ctrl+C from the search field.
