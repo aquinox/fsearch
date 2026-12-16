@@ -194,10 +194,19 @@ action_quit_activated(GSimpleAction *action, GVariant *parameter, gpointer app) 
     FSEARCH_APPLICATION(app)->quitting = true;
     // Close all open windows. This ensures that all refernces to the database will be dropped and the database
     // is properly finalized.
-    GList *windows = gtk_application_get_windows(GTK_APPLICATION(app));
+    // A copy, since destroying a window removes it from the application's list right away
+    GList *windows = g_list_copy(gtk_application_get_windows(GTK_APPLICATION(app)));
     for (GList *l = windows; l != NULL; l = l->next) {
-        gtk_window_close(GTK_WINDOW(l->data));
+        GtkWidget *window = GTK_WIDGET(l->data);
+        if (gtk_widget_get_realized(window)) {
+            gtk_window_close(GTK_WINDOW(window));
+        }
+        else {
+            // Never shown (started with --background): gtk_window_close() ignores windows that aren't realized
+            gtk_widget_destroy(window);
+        }
     }
+    g_list_free(windows);
 }
 
 static void
@@ -215,6 +224,7 @@ on_preferences_dialog_response(GtkDialog *dialog, gint response_id, gpointer use
         self->config = new_config;
         config_save(self->config);
         fsearch_database_set_folder_sort_mode(self->db, self->config->folder_sort_mode);
+        fsearch_database_set_quick_rescans_enabled(self->config->quick_rescan);
 
         if (config_diff.database_config_changed) {
             fsearch_database_cancel_scan(self->db);
@@ -466,6 +476,7 @@ fsearch_application_startup(GApplication *app) {
     self->db = fsearch_database_new(g_steal_pointer(&db_file), self->config->includes, self->config->excludes);
     self->db_state = FSEARCH_DATABASE_STATE_IDLE;
     fsearch_database_set_folder_sort_mode(self->db, self->config->folder_sort_mode);
+    fsearch_database_set_quick_rescans_enabled(self->config->quick_rescan);
 
     g_signal_connect_object(self->db, "load-started", G_CALLBACK(on_database_load_started), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "load-finished", G_CALLBACK(on_database_load_finished), self, G_CONNECT_AFTER);
