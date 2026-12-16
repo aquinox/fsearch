@@ -19,6 +19,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #pragma once
 
 #include "fsearch_config.h"
+#include "fsearch_search_history.h"
 #include "fsearch_database.h"
 #include <glib.h>
 #include <gtk/gtk.h>
@@ -55,6 +56,17 @@ fsearch_application_get_db(FsearchApplication *self);
 
 FsearchConfig *
 fsearch_application_get_config(FsearchApplication *self);
+
+// Recent searches, newest first
+FsearchSearchHistory *
+fsearch_application_get_search_history(FsearchApplication *self);
+
+// Remembers a search (and saves the history). See fsearch_search_history_add() for `extends_previous`.
+void
+fsearch_application_add_to_search_history(FsearchApplication *self, const char *query, bool extends_previous);
+
+void
+fsearch_application_clear_search_history(FsearchApplication *self);
 
 // Whether closing `closing_window` should only hide it, so the application keeps running in the background
 bool

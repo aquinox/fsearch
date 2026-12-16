@@ -30,6 +30,7 @@
 #include "fsearch_list_view.h"
 #include "fsearch_listview_popup.h"
 #include "fsearch_result_view.h"
+#include "fsearch_undo_stack.h"
 #include "fsearch_statusbar.h"
 #include "fsearch_window.h"
 #include "fsearch_window_actions.h"
@@ -37,6 +38,11 @@
 
 struct _FsearchApplicationWindow {
     GtkApplicationWindow parent_instance;
+
+    // Ctrl+Z / Ctrl+Y in the search field, and when a search counts as used for the history
+    FsearchUndoStack *search_undo;
+    bool applying_undo;
+    guint search_history_timeout_id;
 
     GtkWidget *app_menu;
     GtkWidget *filter_combobox;
@@ -91,6 +97,9 @@ typedef enum {
 } FsearchOverlay;
 
 G_DEFINE_TYPE(FsearchApplicationWindow, fsearch_application_window, GTK_TYPE_APPLICATION_WINDOW)
+
+static void
+commit_search_to_history(FsearchApplicationWindow *win, bool extends_previous);
 
 static void
 perform_search(FsearchApplicationWindow *win);
@@ -382,6 +391,8 @@ fsearch_application_window_finalize(GObject *object) {
         g_source_remove(self->apply_overlay_timeout_id);
         self->apply_overlay_timeout_id = 0;
     }
+    g_clear_handle_id(&self->search_history_timeout_id, g_source_remove);
+    g_clear_pointer(&self->search_undo, fsearch_undo_stack_free);
     g_clear_pointer(&self->active_filter_name, free);
     g_clear_pointer(&self->result_view, fsearch_result_view_free);
     g_clear_pointer(&self->work_search, fsearch_database_work_unref);
@@ -753,11 +764,150 @@ static void
 on_fsearch_list_view_row_activated(FsearchListView *view, FsearchDatabaseIndexProperty col, int row_idx, gpointer user_data) {
     FsearchApplicationWindow *self = user_data;
 
+    // Opening a result means the search did its job
+    commit_search_to_history(self, true);
+
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
     const bool launch_folder = config->double_click_path && col == DATABASE_INDEX_PROPERTY_PATH;
 
     fsearch_window_action_open_row(self, (uint32_t)row_idx, launch_folder);
 }
+
+// region Search history and undo
+
+// A search counts as used when it stays the same this long
+#define SEARCH_HISTORY_COMMIT_DELAY_SEC 3
+
+static void
+commit_search_to_history(FsearchApplicationWindow *win, bool extends_previous) {
+    g_clear_handle_id(&win->search_history_timeout_id, g_source_remove);
+    const char *text = gtk_entry_get_text(GTK_ENTRY(win->search_entry));
+    fsearch_application_add_to_search_history(FSEARCH_APPLICATION_DEFAULT, text, extends_previous);
+}
+
+static gboolean
+on_search_history_timeout(gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    win->search_history_timeout_id = 0;
+    const char *text = gtk_entry_get_text(GTK_ENTRY(win->search_entry));
+    // Too short to be worth remembering after a pause
+    if (g_utf8_strlen(text, -1) >= 2) {
+        commit_search_to_history(win, true);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static void
+set_search_text(FsearchApplicationWindow *win, const char *text) {
+    gtk_entry_set_text(GTK_ENTRY(win->search_entry), text);
+    gtk_editable_set_position(GTK_EDITABLE(win->search_entry), -1);
+}
+
+static void
+on_search_history_item_activate(GtkMenuItem *item, gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    const char *query = g_object_get_data(G_OBJECT(item), "query");
+    if (query) {
+        g_autofree char *text = g_strdup(query);
+        set_search_text(win, text);
+        commit_search_to_history(win, false);
+    }
+    gtk_widget_grab_focus(win->search_entry);
+    gtk_editable_set_position(GTK_EDITABLE(win->search_entry), -1);
+}
+
+static void
+on_search_history_clear_activate(GtkMenuItem *item, gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    // the search in the field shouldn't come right back a moment later
+    g_clear_handle_id(&win->search_history_timeout_id, g_source_remove);
+    fsearch_application_clear_search_history(FSEARCH_APPLICATION_DEFAULT);
+}
+
+static gboolean
+destroy_menu_idle(gpointer menu) {
+    gtk_widget_destroy(menu);
+    return G_SOURCE_REMOVE;
+}
+
+static void
+on_search_history_menu_deactivate(GtkMenuShell *menu, gpointer user_data) {
+    // Not right away: GTK deactivates the menu before it activates the chosen item
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, destroy_menu_idle, g_object_ref(menu), g_object_unref);
+}
+
+static void
+show_search_history_menu(FsearchApplicationWindow *win, const GdkEvent *trigger_event) {
+    GtkWidget *menu = gtk_menu_new();
+    FsearchSearchHistory *history = fsearch_application_get_search_history(FSEARCH_APPLICATION_DEFAULT);
+    GPtrArray *items = fsearch_search_history_get_items(history);
+
+    if (items->len == 0) {
+        GtkWidget *empty = gtk_menu_item_new_with_label(fsearch_search_history_get_max_items(history) > 0
+                                                            ? _("No recent searches yet")
+                                                            : _("Recent searches are turned off in the preferences"));
+        gtk_widget_set_sensitive(empty, FALSE);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), empty);
+    }
+    for (guint i = 0; i < items->len; ++i) {
+        const char *query = g_ptr_array_index(items, i);
+        GtkWidget *item = gtk_menu_item_new_with_label(query);
+        GtkWidget *label = gtk_bin_get_child(GTK_BIN(item));
+        gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+        gtk_label_set_max_width_chars(GTK_LABEL(label), 60);
+        g_object_set_data_full(G_OBJECT(item), "query", g_strdup(query), g_free);
+        g_signal_connect(item, "activate", G_CALLBACK(on_search_history_item_activate), win);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+    }
+    if (items->len > 0) {
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+        GtkWidget *clear = gtk_menu_item_new_with_label(_("Clear Recent Searches"));
+        g_signal_connect(clear, "activate", G_CALLBACK(on_search_history_clear_activate), win);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), clear);
+    }
+
+    gtk_widget_show_all(menu);
+    gtk_menu_attach_to_widget(GTK_MENU(menu), win->search_entry, NULL);
+    g_signal_connect(menu, "deactivate", G_CALLBACK(on_search_history_menu_deactivate), NULL);
+    gtk_menu_popup_at_widget(GTK_MENU(menu), win->search_entry, GDK_GRAVITY_SOUTH_WEST, GDK_GRAVITY_NORTH_WEST, trigger_event);
+    if (items->len > 0 && !trigger_event) {
+        // opened with the keyboard: start on the first search
+        gtk_menu_shell_select_first(GTK_MENU_SHELL(menu), FALSE);
+    }
+}
+
+static void
+on_search_entry_icon_press(GtkEntry *entry, GtkEntryIconPosition icon_pos, GdkEvent *event, gpointer user_data) {
+    if (icon_pos == GTK_ENTRY_ICON_PRIMARY) {
+        show_search_history_menu(user_data, event);
+    }
+}
+
+static bool
+undo_search_text(FsearchApplicationWindow *win, bool redo) {
+    g_autofree char *text = redo ? fsearch_undo_stack_redo(win->search_undo) : fsearch_undo_stack_undo(win->search_undo);
+    if (!text) {
+        return false;
+    }
+    win->applying_undo = true;
+    set_search_text(win, text);
+    win->applying_undo = false;
+    return true;
+}
+
+static void
+search_text_changed_for_history(FsearchApplicationWindow *win) {
+    const char *text = gtk_entry_get_text(GTK_ENTRY(win->search_entry));
+    if (!win->applying_undo) {
+        fsearch_undo_stack_record(win->search_undo, text, g_get_monotonic_time());
+    }
+    g_clear_handle_id(&win->search_history_timeout_id, g_source_remove);
+    if (text[0] != '\0') {
+        win->search_history_timeout_id = g_timeout_add_seconds(SEARCH_HISTORY_COMMIT_DELAY_SEC, on_search_history_timeout, win);
+    }
+}
+
+// endregion
 
 static void
 on_search_entry_changed(GtkEntry *entry, gpointer user_data) {
@@ -765,6 +915,8 @@ on_search_entry_changed(GtkEntry *entry, gpointer user_data) {
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
 
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+
+    search_text_changed_for_history(win);
 
     if (config->search_as_you_type) {
         perform_search(win);
@@ -1097,6 +1249,9 @@ fsearch_application_window_init(FsearchApplicationWindow *self) {
     guint id = gtk_application_window_get_id(GTK_APPLICATION_WINDOW(self));
     self->result_view = fsearch_result_view_new(id);
 
+    self->search_undo = fsearch_undo_stack_new(100);
+    g_signal_connect(self->search_entry, "icon-press", G_CALLBACK(on_search_entry_icon_press), self);
+
     self->statusbar = GTK_WIDGET(fsearch_statusbar_new());
     gtk_box_pack_end(GTK_BOX(self->main_box), self->statusbar, FALSE, TRUE, 0);
 
@@ -1154,6 +1309,20 @@ on_search_entry_key_press_event(GtkWidget *widget, GdkEvent *event, gpointer use
         return TRUE;
     }
 
+    if (modifiers == GDK_CONTROL_MASK && gdk_keyval_to_lower(keyval) == GDK_KEY_z) {
+        undo_search_text(win, false);
+        return TRUE;
+    }
+    if ((modifiers == GDK_CONTROL_MASK && gdk_keyval_to_lower(keyval) == GDK_KEY_y)
+        || (modifiers == (GDK_CONTROL_MASK | GDK_SHIFT_MASK) && gdk_keyval_to_lower(keyval) == GDK_KEY_z)) {
+        undo_search_text(win, true);
+        return TRUE;
+    }
+    if (modifiers == GDK_MOD1_MASK && (keyval == GDK_KEY_Down || keyval == GDK_KEY_KP_Down)) {
+        show_search_history_menu(win, NULL);
+        return TRUE;
+    }
+
     if (keyval == GDK_KEY_Down) {
         const gint cursor_idx = fsearch_list_view_get_cursor(win->result_view->list_view);
         gtk_widget_grab_focus(GTK_WIDGET(win->result_view->list_view));
@@ -1167,6 +1336,8 @@ static void
 on_search_entry_activate(GtkButton *widget, gpointer user_data) {
     FsearchApplicationWindow *win = user_data;
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+
+    commit_search_to_history(win, true);
 
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
     if (config->search_as_you_type) {

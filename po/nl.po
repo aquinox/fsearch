@@ -2446,3 +2446,21 @@ msgid "A drive couldn't be mounted"
 msgid_plural "Some drives couldn't be mounted"
 msgstr[0] "Een schijf kon niet worden gekoppeld"
 msgstr[1] "Sommige schijven konden niet worden gekoppeld"
+
+msgid "Recent searches to remember:"
+msgstr "Recente zoekopdrachten onthouden:"
+
+msgid "<b>Recent searches to remember:</b>\n\nClick the magnifying glass in the search field (or press Alt+Down) to pick one of your recent searches. A search counts once you press Enter, open a result, or stop typing for a few seconds. Set this to 0 to keep no history at all.\n\nCtrl+Z and Ctrl+Y undo and redo changes in the search field."
+msgstr "<b>Recente zoekopdrachten onthouden:</b>\n\nKlik op het vergrootglas in het zoekveld (of druk op Alt+Omlaag) om een van je recente zoekopdrachten te kiezen. Een zoekopdracht telt mee zodra je op Enter drukt, een resultaat opent of een paar seconden stopt met typen. Zet dit op 0 om helemaal geen geschiedenis bij te houden.\n\nMet Ctrl+Z en Ctrl+Y maak je wijzigingen in het zoekveld ongedaan en voer je ze opnieuw uit."
+
+msgid "Recent searches (Alt+Down)"
+msgstr "Recente zoekopdrachten (Alt+Omlaag)"
+
+msgid "No recent searches yet"
+msgstr "Nog geen recente zoekopdrachten"
+
+msgid "Recent searches are turned off in the preferences"
+msgstr "Recente zoekopdrachten staan uit in de voorkeuren"
+
+msgid "Clear Recent Searches"
+msgstr "Recente zoekopdrachten wissen"

@@ -54,6 +54,8 @@ struct _FsearchConfig {
     bool auto_search_in_path;
     bool auto_match_case;
     bool search_as_you_type;
+    // How many recent searches to remember (0: none)
+    int32_t search_history_size;
 
     // Applications
     char *folder_open_cmd;

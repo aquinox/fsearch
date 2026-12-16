@@ -604,8 +604,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
                     <property name="receives-default">True</property>
                     <property name="activates-default">True</property>
                     <property name="secondary-icon-name">edit-clear-symbolic</property>
-                    <property name="primary-icon-activatable">False</property>
-                    <property name="primary-icon-sensitive">False</property>
+                    <property name="primary-icon-activatable">True</property>
+                    <property name="primary-icon-sensitive">True</property>
+                    <property name="primary-icon-tooltip-text" translatable="yes">Recent searches (Alt+Down)</property>
                     <property name="secondary-icon-sensitive">False</property>
                     <property name="placeholder-text" translatable="yes">Search…</property>
                     <signal name="activate" handler="on_search_entry_activate" object="FsearchApplicationWindow" swapped="no"/>

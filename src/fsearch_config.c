@@ -91,6 +91,7 @@ static const FsearchKeyData SEARCH_SECTION[] = {
     CONF_BOOL(auto_search_in_path, true),
     CONF_BOOL(auto_match_case, true),
     CONF_BOOL(search_as_you_type, true),
+    CONF_INT(search_history_size, 20),
 };
 
 static const FsearchKeyData WINDOW_SECTION[] = {

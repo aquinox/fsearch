@@ -46,9 +46,11 @@ libfsearch_core_sources = [
     'fsearch_query_parser.c',
     'fsearch_query_tree.c',
     'fsearch_selection.c',
+    'fsearch_search_history.c',
     'fsearch_size_utils.c',
     'fsearch_string_utils.c',
     'fsearch_time_utils.c',
+    'fsearch_undo_stack.c',
     'fsearch_utf.c',
 ]
 

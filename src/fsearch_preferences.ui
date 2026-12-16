@@ -796,6 +796,50 @@
                   </packing>
                 </child>
                 <child>
+                  <object class="GtkBox">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="margin-start">4</property>
+                    <property name="margin-top">4</property>
+                    <property name="margin-bottom">4</property>
+                    <property name="valign">center</property>
+                    <property name="spacing">6</property>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="visible">True</property>
+                        <property name="can-focus">False</property>
+                        <property name="label" translatable="yes">Recent searches to remember:</property>
+                      </object>
+                      <packing>
+                        <property name="expand">False</property>
+                        <property name="fill">True</property>
+                        <property name="position">0</property>
+                      </packing>
+                    </child>
+                    <child>
+                      <object class="GtkSpinButton" id="search_history_spin">
+                        <property name="visible">True</property>
+                        <property name="can-focus">True</property>
+                        <property name="has-tooltip">True</property>
+                        <property name="adjustment">search_history_adjustment</property>
+                        <property name="numeric">True</property>
+                        <signal name="focus-out-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                        <signal name="leave-notify-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                        <signal name="query-tooltip" handler="on_help_show" object="help_search_history" swapped="no"/>
+                      </object>
+                      <packing>
+                        <property name="expand">False</property>
+                        <property name="fill">True</property>
+                        <property name="position">1</property>
+                      </packing>
+                    </child>
+                  </object>
+                  <packing>
+                    <property name="left-attach">0</property>
+                    <property name="top-attach">4</property>
+                  </packing>
+                </child>
+                <child>
                   <object class="GtkCheckButton" id="hide_results_button">
                     <property name="label" translatable="yes">Hide results when search is empty</property>
                     <property name="visible">True</property>
@@ -853,7 +897,7 @@
                   </object>
                   <packing>
                     <property name="left-attach">0</property>
-                    <property name="top-attach">4</property>
+                    <property name="top-attach">5</property>
                   </packing>
                 </child>
               </object>
@@ -1762,6 +1806,25 @@ To mount them right now, use Mount All Drives in the menu.</property>
                     <property name="position">47</property>
                   </packing>
                 </child>
+                <child>
+                  <object class="GtkLabel" id="help_search_history">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="label" translatable="yes">&lt;b&gt;Recent searches to remember:&lt;/b&gt;
+
+Click the magnifying glass in the search field (or press Alt+Down) to pick one of your recent searches. A search counts once you press Enter, open a result, or stop typing for a few seconds. Set this to 0 to keep no history at all.
+
+Ctrl+Z and Ctrl+Y undo and redo changes in the search field.</property>
+                    <property name="use-markup">True</property>
+                    <property name="wrap">True</property>
+                    <property name="selectable">True</property>
+                  </object>
+                  <packing>
+                    <property name="name">search_history</property>
+                    <property name="title">search_history</property>
+                    <property name="position">48</property>
+                  </packing>
+                </child>
               </object>
             </child>
             <child type="label">
@@ -1785,6 +1848,11 @@ To mount them right now, use Mount All Drives in the menu.</property>
     <property name="upper">300</property>
     <property name="step-increment">10</property>
     <property name="page-increment">100</property>
+  </object>
+  <object class="GtkAdjustment" id="search_history_adjustment">
+    <property name="upper">200</property>
+    <property name="step-increment">1</property>
+    <property name="page-increment">10</property>
   </object>
   <object class="GtkAdjustment" id="hour_adjustment">
     <property name="upper">99</property>

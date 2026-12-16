@@ -27,6 +27,7 @@
 #include "fsearch_database_info.h"
 #include "fsearch_database_work.h"
 #include "fsearch_drives.h"
+#include "fsearch_search_history.h"
 #include "fsearch_file_utils.h"
 #include "fsearch_preferences_dialog.h"
 #include "fsearch_preview.h"
@@ -74,6 +75,9 @@ struct _FsearchApplication {
     guint startup_mount_timeout_id;
     bool database_load_queued;
 
+    // Recent searches, shared by all windows
+    FsearchSearchHistory *search_history;
+
     FsearchDatabaseState db_state;
 
     uint32_t num_files;
@@ -85,6 +89,11 @@ static const char *fsearch_db_worker_bus_name = "io.github.cboxdoerfer.FSearchDa
 static const char *fsearch_object_path = "/io/github/cboxdoerfer/FSearch";
 
 G_DEFINE_TYPE(FsearchApplication, fsearch_application, GTK_TYPE_APPLICATION)
+
+static char *
+get_search_history_path(void) {
+    return g_build_filename(g_get_user_state_dir(), "fsearch", "search_history", NULL);
+}
 
 static void
 set_accels_for_escape(GApplication *app);
@@ -225,6 +234,8 @@ on_preferences_dialog_response(GtkDialog *dialog, gint response_id, gpointer use
     FsearchPreferencesDialog *pref_dialog = FSEARCH_PREFERENCES_DIALOG(dialog);
     if (response_id == GTK_RESPONSE_OK) {
         FsearchConfigCompareResult config_diff = {.listview_config_changed = true, .search_config_changed = true};
+        // loaded with the old settings, so a changed size below gets applied (and saved)
+        FsearchSearchHistory *history = fsearch_application_get_search_history(self);
 
         FsearchConfig *new_config = fsearch_preferences_dialog_get_config(pref_dialog);
         if (self->config) {
@@ -235,6 +246,11 @@ on_preferences_dialog_response(GtkDialog *dialog, gint response_id, gpointer use
         config_save(self->config);
         fsearch_database_set_folder_sort_mode(self->db, self->config->folder_sort_mode);
         fsearch_database_set_quick_rescans_enabled(self->config->quick_rescan);
+        if (fsearch_search_history_get_max_items(history) != (guint)MAX(self->config->search_history_size, 0)) {
+            fsearch_search_history_set_max_items(history, MAX(self->config->search_history_size, 0));
+            g_autofree char *history_path = get_search_history_path();
+            fsearch_search_history_save(history, history_path);
+        }
 
         if (config_diff.database_config_changed) {
             fsearch_database_cancel_scan(self->db);
@@ -402,6 +418,7 @@ on_mounts_changed_settled(gpointer user_data) {
         }
     }
     g_clear_pointer(&self->mount_paths, g_hash_table_unref);
+    g_clear_pointer(&self->search_history, fsearch_search_history_free);
     self->mount_paths = g_steal_pointer(&current);
 
     if (changed->len > 0 && self->db) {
@@ -1105,6 +1122,43 @@ FsearchConfig *
 fsearch_application_get_config(FsearchApplication *self) {
     g_assert(FSEARCH_IS_APPLICATION(self));
     return self->config;
+}
+
+FsearchSearchHistory *
+fsearch_application_get_search_history(FsearchApplication *self) {
+    g_assert(FSEARCH_IS_APPLICATION(self));
+    if (!self->search_history) {
+        const guint max_items = MAX(self->config ? self->config->search_history_size : 20, 0);
+        self->search_history = fsearch_search_history_new(max_items);
+        g_autofree char *path = get_search_history_path();
+        if (max_items > 0) {
+            fsearch_search_history_load(self->search_history, path);
+        }
+        else {
+            // turned off: don't keep old searches on disk
+            fsearch_search_history_save(self->search_history, path);
+        }
+    }
+    return self->search_history;
+}
+
+void
+fsearch_application_add_to_search_history(FsearchApplication *self, const char *query, bool extends_previous) {
+    g_assert(FSEARCH_IS_APPLICATION(self));
+    FsearchSearchHistory *history = fsearch_application_get_search_history(self);
+    if (fsearch_search_history_add(history, query, extends_previous)) {
+        g_autofree char *path = get_search_history_path();
+        fsearch_search_history_save(history, path);
+    }
+}
+
+void
+fsearch_application_clear_search_history(FsearchApplication *self) {
+    g_assert(FSEARCH_IS_APPLICATION(self));
+    FsearchSearchHistory *history = fsearch_application_get_search_history(self);
+    fsearch_search_history_clear(history);
+    g_autofree char *path = get_search_history_path();
+    fsearch_search_history_save(history, path);
 }
 
 bool

@@ -60,6 +60,7 @@ struct _FsearchPreferencesDialog {
     GtkToggleButton *auto_search_in_path_button;
     GtkToggleButton *auto_match_case_button;
     GtkToggleButton *search_as_you_type_button;
+    GtkSpinButton *search_history_spin;
     GtkToggleButton *hide_results_button;
 
     GtkFrame *filter_frame;
@@ -153,6 +154,9 @@ update_config(FsearchPreferencesDialog *self) {
     self->config->auto_search_in_path = gtk_toggle_button_get_active(self->auto_search_in_path_button);
     self->config->auto_match_case = gtk_toggle_button_get_active(self->auto_match_case_button);
     self->config->search_as_you_type = gtk_toggle_button_get_active(self->search_as_you_type_button);
+    // take a number that was typed but not confirmed yet
+    gtk_spin_button_update(self->search_history_spin);
+    self->config->search_history_size = gtk_spin_button_get_value_as_int(self->search_history_spin);
     self->config->hide_results_on_empty_search = gtk_toggle_button_get_active(self->hide_results_button);
     self->config->show_dialog_failed_opening = gtk_toggle_button_get_active(self->show_dialog_failed_opening);
 
@@ -281,6 +285,7 @@ fsearch_preferences_dialog_constructed(GObject *object) {
     gtk_toggle_button_set_active(self->auto_search_in_path_button, self->config_old->auto_search_in_path);
     gtk_toggle_button_set_active(self->auto_match_case_button, self->config_old->auto_match_case);
     gtk_toggle_button_set_active(self->search_as_you_type_button, self->config_old->search_as_you_type);
+    gtk_spin_button_set_value(self->search_history_spin, self->config_old->search_history_size);
     gtk_toggle_button_set_active(self->hide_results_button, self->config_old->hide_results_on_empty_search);
     gtk_toggle_button_set_active(self->show_dialog_failed_opening, self->config_old->show_dialog_failed_opening);
 
@@ -349,6 +354,7 @@ fsearch_preferences_dialog_class_init(FsearchPreferencesDialogClass *klass) {
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, auto_search_in_path_button);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, auto_match_case_button);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, search_as_you_type_button);
+    gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, search_history_spin);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, hide_results_button);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, filter_frame);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, show_dialog_failed_opening);
