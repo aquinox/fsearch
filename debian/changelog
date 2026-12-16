@@ -1,3 +1,13 @@
+fsearch (1:0.3+aquinox6) noble; urgency=medium
+
+  * Search field: Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo, grouped
+    per word.
+  * Recent searches: click the magnifying glass in the search field or
+    press Alt+Down. Number to keep under Preferences > Search (default 20,
+    0 keeps none). Stored in ~/.local/state/fsearch/search_history.
+
+ -- aquinox <20802581+aquinox@users.noreply.github.com>  Wed, 16 Dec 2026 23:00:00 +0100
+
 fsearch (1:0.3+aquinox5) noble; urgency=medium
 
   * Search understands Everything's syntax: date: (like dm:), *.jpg

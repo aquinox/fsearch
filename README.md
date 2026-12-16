@@ -43,6 +43,9 @@ What's different from upstream:
   `date:15-3-2025`, `date:>2024`, `jpg|png`, `size:gigantic`, `size:>1.5gb`, `startwith:IMG`, `endwith:.mov`,
   `wfn:`, `infolder:`, `zip:`, `exe:`, `pic:`, `video:`, `folder:`. Field names work in any case. Dutch works too:
   `datum:vorigjaar`, `map:`, `foto:`, `date:vandaag`, `date:afgelopen2weken`.
+- **Recent searches and undo:** click the magnifying glass in the search field (or press Alt+Down) for your last
+  searches; Ctrl+Z / Ctrl+Y undo and redo changes in the search field, a word at a time. How many searches are kept
+  is set under Preferences > Search (0 keeps none).
 - **Dutch translation** for everything this build adds.
 - **Drag and drop:** drag selected results from the Name column into other applications. Drags in the other
   columns still select with a rubber band.
