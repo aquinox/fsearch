@@ -107,4 +107,7 @@ clipboard_copy_file_list(GList *file_list, bool copy) {
 
     clipboard_file_list = file_list;
     clipboard_action = copy ? GDK_ACTION_COPY : GDK_ACTION_MOVE;
+
+    // Let a clipboard manager keep the copied files available after FSearch quits
+    gtk_clipboard_set_can_store(clip, targets, G_N_ELEMENTS(targets));
 }

@@ -1042,6 +1042,19 @@ on_search_entry_key_press_event(GtkWidget *widget, GdkEvent *event, gpointer use
     FsearchApplicationWindow *win = user_data;
     guint keyval;
     gdk_event_get_keyval(event, &keyval);
+    GdkModifierType state = 0;
+    gdk_event_get_state(event, &state);
+    const GdkModifierType modifiers = state & gtk_accelerator_get_default_mod_mask();
+
+    if (modifiers == GDK_CONTROL_MASK && gdk_keyval_to_lower(keyval) == GDK_KEY_c
+        && !gtk_editable_get_selection_bounds(GTK_EDITABLE(widget), NULL, NULL)
+        && fsearch_application_window_get_num_selected(win) > 0) {
+        // Like in Everything: with no text selected in the search field, Ctrl+C copies the selected results,
+        // so they can be pasted in the file manager right after typing a search
+        g_action_group_activate_action(G_ACTION_GROUP(win), "copy_clipboard", NULL);
+        return TRUE;
+    }
+
     if (keyval == GDK_KEY_Down) {
         const gint cursor_idx = fsearch_list_view_get_cursor(win->result_view->list_view);
         gtk_widget_grab_focus(GTK_WIDGET(win->result_view->list_view));
