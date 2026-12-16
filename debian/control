@@ -1,7 +1,8 @@
 Source: fsearch
 Section: utils
 Priority: optional
-Maintainer: Christian Boxdörfer <christian.boxdoerfer@posteo.de>
+Maintainer: aquinox <20802581+aquinox@users.noreply.github.com>
+XSBC-Original-Maintainer: Christian Boxdörfer <christian.boxdoerfer@posteo.de>
 Build-Depends:
     appstream,
     build-essential,
@@ -23,7 +24,12 @@ Architecture: any
 Replaces: fsearch-trunk
 Breaks: fsearch-trunk
 Depends: ${shlibs:Depends}, ${misc:Depends}
-Description: A fast graphical file search utility
+Description: A fast graphical file search utility (unofficial aquinox build)
     FSearch is a fast file search utility, based on GTK3.
     It supports regular expressions, wildcards, fast sorting,
     instant results with millions of files and more.
+    .
+    This is an unofficial build of the FSearch development version by
+    aquinox, not by the FSearch author. It adds sorting folders and files
+    together (largest folders first when sorting by size), running in the
+    background, monitoring new folders by default and parallel scanning.

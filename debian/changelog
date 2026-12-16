@@ -1,3 +1,18 @@
+fsearch (0.3+aquinox1) noble; urgency=medium
+
+  * Unofficial build of FSearch master (4113a5b, 8 Dec 2026) with:
+  * Folders in results: mixed with files when sorting by size or date
+    (configurable), so the largest folders show up when sorting by size.
+  * First click on Size / Date Modified sorts largest / newest first.
+  * Keep running in the background when the window is closed, --background
+    option and an option to start in the background at login.
+  * New folders are monitored by default.
+  * Parallel scanning: several disks at once, several folders at once on SSDs.
+  * Raise the inotify/fanotify limits (only ever raised, never lowered), so
+    large folder trees can be monitored completely.
+
+ -- aquinox <20802581+aquinox@users.noreply.github.com>  Wed, 16 Dec 2026 02:30:00 +0100
+
 fsearch (0.2) unstable; urgency=medium
 
   * New upstream release.

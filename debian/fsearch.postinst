@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+
+# Apply the monitoring limits right away (they are applied at every boot by systemd-sysctl).
+# Only ever raise a limit, so a higher value set by the administrator stays untouched.
+raise_limit() {
+    key="$1"; wanted="$2"
+    current=$(sysctl -n "$key" 2>/dev/null || echo "")
+    case "$current" in
+        ''|*[!0-9]*) return 0 ;;
+    esac
+    if [ "$current" -lt "$wanted" ]; then
+        sysctl -q -w "$key=$wanted" >/dev/null 2>&1 || true
+    fi
+}
+
+if [ "$1" = "configure" ]; then
+    raise_limit fs.inotify.max_user_watches 1048576
+    raise_limit fs.fanotify.max_user_marks 1048576
+fi
+
+#DEBHELPER#
+
+exit 0
