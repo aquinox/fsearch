@@ -33,6 +33,7 @@ struct _FsearchGridView {
     int line_height;
 
     int cursor_idx;
+    int scroll_pending_idx; // to scroll into view once the view has its size
     int anchor_idx; // where a range selected with Shift starts
     int hovered_idx;
     bool highlight_cursor; // moved with the keyboard: show where the cursor is
@@ -241,6 +242,11 @@ scroll_idx_into_view(FsearchGridView *view, int idx) {
         return;
     }
     const int height = gtk_widget_get_allocated_height(GTK_WIDGET(view));
+    if (height <= 1) {
+        // not shown yet (e.g. right after switching from the list): wait for the real size
+        view->scroll_pending_idx = idx;
+        return;
+    }
     const int row = idx / view->num_columns;
     const int top = GRID_MARGIN + row * view->cell_height;
     const int bottom = top + view->cell_height;
@@ -915,7 +921,13 @@ fsearch_grid_view_size_allocate(GtkWidget *widget, GtkAllocation *allocation) {
                                allocation->width,
                                allocation->height);
     }
-    update_layout(FSEARCH_GRID_VIEW(widget));
+    FsearchGridView *view = FSEARCH_GRID_VIEW(widget);
+    update_layout(view);
+    if (view->scroll_pending_idx != UNSET_IDX && allocation->height > 1) {
+        const int idx = view->scroll_pending_idx;
+        view->scroll_pending_idx = UNSET_IDX;
+        scroll_idx_into_view(view, idx);
+    }
 }
 
 static void
@@ -1103,6 +1115,7 @@ fsearch_grid_view_init(FsearchGridView *view) {
     view->cell_width = 1;
     view->cell_height = 1;
     view->cursor_idx = UNSET_IDX;
+    view->scroll_pending_idx = UNSET_IDX;
     view->anchor_idx = UNSET_IDX;
     view->hovered_idx = UNSET_IDX;
     view->pending_select_idx = UNSET_IDX;
@@ -1190,6 +1203,7 @@ fsearch_grid_view_set_num_items(FsearchGridView *view, uint32_t num_items, gbool
     if (reset || view->cursor_idx >= (int)num_items) {
         view->cursor_idx = UNSET_IDX;
         view->anchor_idx = UNSET_IDX;
+        view->scroll_pending_idx = UNSET_IDX;
     }
     view->hovered_idx = UNSET_IDX;
     view->pending_select_idx = UNSET_IDX;
