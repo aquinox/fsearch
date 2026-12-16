@@ -27,7 +27,13 @@ What's different from upstream:
   to date. Quit with Ctrl+Q. New `--background` option and a "Start in the background when I log in" setting.
 - **New folders are monitored** for changes by default.
 - **Parallel scanning:** folders on different disks are scanned at the same time, and on SSDs several folders at
-  once. Spinning disks are still read one folder at a time.
+  once. Spinning disks are read one folder at a time, in the order the entries are stored on disk.
+- **Quick rescans:** rescans after launch and on schedule only read the folders that changed since the previous
+  scan; everything else comes from the database. A large drive gets read completely once, after that a rescan
+  mostly costs one check per folder. *Update Database* still reads everything (a file overwritten in place in an
+  unchanged folder is the one thing a quick rescan can't see). FAT/exFAT drives and network folders are always
+  read in full. Can be turned off under Preferences > Interface. Changing the settings of a folder (e.g.
+  monitoring) also no longer causes a full rescan.
 - **Drag and drop:** drag selected results from the Name column into other applications. Drags in the other
   columns still select with a rubber band.
 - **Ctrl+C in the search field** copies the selected results when no text is selected, so you can search, press
