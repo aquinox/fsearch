@@ -197,4 +197,3 @@ fsearch_disk_utils_path_has_mounts_below(const char *path) {
     }
     return false;
 }
-

@@ -11,6 +11,32 @@ FSearch is a fast file search utility, inspired by Everything Search Engine. It'
 ![](https://raw.githubusercontent.com/cboxdoerfer/fsearch/master/data/screenshots/02-main_window_menubar.png)
 ![](https://raw.githubusercontent.com/cboxdoerfer/fsearch/master/data/screenshots/01-main_window_headerbar.png)
 
+## Unofficial aquinox build
+
+This fork adds a few features on top of the FSearch development version. It is **not made or supported by the
+FSearch author**, so please report problems with it [here](https://github.com/aquinox/fsearch/issues), not upstream.
+Downloads are on the [Releases](https://github.com/aquinox/fsearch/releases) page (Debian package for Ubuntu 24.04 /
+Linux Mint 22). The changes live on the `aquinox` branch; `master` follows upstream.
+
+What's different from upstream:
+
+- **Largest folders at the top:** when sorting by size or date, folders and files are sorted together instead of
+  listing every file before the first folder (Preferences > Interface > "Folders in results").
+- **Largest / newest first:** the first click on Size or Date Modified sorts descending.
+- **Keeps running in the background** when the window is closed, so it opens instantly and the database stays up
+  to date. Quit with Ctrl+Q. New `--background` option and a "Start in the background when I log in" setting.
+- **New folders are monitored** for changes by default.
+- **Parallel scanning:** folders on different disks are scanned at the same time, and on SSDs several folders at
+  once. Spinning disks are still read one folder at a time.
+- **Drag and drop:** drag selected results from the Name column into other applications. Drags in the other
+  columns still select with a rubber band.
+- **Ctrl+C in the search field** copies the selected results when no text is selected, so you can search, press
+  Ctrl+C and paste in the file manager.
+
+The Debian package raises the inotify/fanotify watch limits (only ever raises them) so large folder trees can be
+monitored completely, and uses epoch 1 so it installs over other FSearch packages and isn't replaced by their
+updates. To go back to the official version, remove this package first.
+
 ## Features
 
 - Instant (as you type) results
