@@ -6,6 +6,7 @@
 #include <gio/gio.h>
 #include <glib/gi18n.h>
 #include <glib/gstdio.h>
+#include <string.h>
 
 #define FSEARCH_AUTOSTART_APP_ID "io.github.cboxdoerfer.FSearch"
 
@@ -23,8 +24,19 @@ autostart_exec_line(void) {
     if (!binary) {
         return g_strdup("fsearch --background");
     }
-    g_autofree char *quoted = g_shell_quote(binary);
-    return g_strdup_printf("%s --background", quoted);
+    // The desktop entry spec only knows double quotes, and only needs them for reserved characters
+    if (!strpbrk(binary, " \t\n\"'\\><~|&;$*?#()`")) {
+        return g_strdup_printf("%s --background", binary);
+    }
+    GString *quoted = g_string_new("\"");
+    for (const char *c = binary; *c; ++c) {
+        if (*c == '"' || *c == '`' || *c == '$' || *c == '\\') {
+            g_string_append_c(quoted, '\\');
+        }
+        g_string_append_c(quoted, *c);
+    }
+    g_string_append(quoted, "\" --background");
+    return g_string_free(quoted, FALSE);
 }
 
 bool

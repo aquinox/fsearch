@@ -550,7 +550,14 @@ action_after_open(bool action_mouse) {
     if ((config->action_after_file_open_keyboard && !action_mouse)
         || (config->action_after_file_open_mouse && action_mouse)) {
         if (config->action_after_file_open == ACTION_AFTER_OPEN_CLOSE) {
-            g_application_quit(G_APPLICATION(FSEARCH_APPLICATION_DEFAULT));
+            GtkWindow *active = gtk_application_get_active_window(GTK_APPLICATION(FSEARCH_APPLICATION_DEFAULT));
+            if (config->keep_running_in_background && active) {
+                // Only hide, the database stays loaded and monitored
+                gtk_window_close(active);
+            }
+            else {
+                g_application_quit(G_APPLICATION(FSEARCH_APPLICATION_DEFAULT));
+            }
         }
         else if (config->action_after_file_open == ACTION_AFTER_OPEN_MINIMIZE) {
             gtk_window_iconify(gtk_application_get_active_window(GTK_APPLICATION(FSEARCH_APPLICATION_DEFAULT)));
@@ -795,8 +802,9 @@ fsearch_window_action_close_window(GSimpleAction *action, GVariant *variant, gpo
     FsearchApplicationWindow *self = user_data;
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
 
-    fsearch_application_window_prepare_shutdown(self);
-    gtk_widget_destroy(GTK_WIDGET(self));
+    // Goes through the delete-event handler, which hides the window instead when FSearch keeps running in
+    // the background
+    gtk_window_close(GTK_WINDOW(self));
 }
 
 static void
