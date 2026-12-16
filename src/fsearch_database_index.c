@@ -21,6 +21,7 @@
 #include <glib-object.h>
 #include <glib-unix.h>
 #include <glib.h>
+#include <sys/stat.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -602,6 +603,21 @@ process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
 
     if (!fsearch_file_utils_get_info(event->path->str, &mtime, &size, &is_dir)) {
         return;
+    }
+
+    if (is_dir) {
+        // A new folder that's on another file system is a drive that just got mounted (the desktop creates the folder
+        // and mounts the drive on it). Don't read the whole drive here, where it can't be cancelled: the application
+        // notices the mount and rescans the folders it belongs to. With "one file system" it doesn't belong here.
+        struct stat st;
+        struct stat parent_st;
+        g_autofree char *parent_path = g_path_get_dirname(event->path->str);
+        if (lstat(event->path->str, &st) == 0 && lstat(parent_path, &parent_st) == 0 && st.st_dev != parent_st.st_dev) {
+            g_debug("[index-%s] new folder is a mount point, leaving it to a rescan: %s",
+                    fsearch_database_index_get_path(self),
+                    event->path->str);
+            return;
+        }
     }
 
     // Check if an entry must be excluded (now that we know whether it's a file or folder)
