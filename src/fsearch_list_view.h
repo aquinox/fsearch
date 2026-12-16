@@ -95,6 +95,19 @@ fsearch_list_view_column_new(int type,
 FsearchListView *
 fsearch_list_view_new(GtkAdjustment *hadjustment, GtkAdjustment *vadjustment);
 
+// Info value of the text targets added by fsearch_list_view_enable_row_drag()
+#define FSEARCH_LIST_VIEW_DRAG_TARGET_TEXT 1000
+
+// Lets the selected rows be dragged to other applications. Drags start on a selected row in the column of type
+// `source_column_type` (-1: any column); elsewhere a drag still selects rows with a rubber band. Text targets are
+// added automatically. Connect to the widget's "drag-data-get" and "drag-begin" signals to provide the data.
+void
+fsearch_list_view_enable_row_drag(FsearchListView *view,
+                                  const GtkTargetEntry *targets,
+                                  guint num_targets,
+                                  GdkDragAction actions,
+                                  int source_column_type);
+
 void
 fsearch_list_view_set_selection_handlers(FsearchListView *view,
                                          FsearchListViewIsSelectedFunc is_selected_func,

@@ -24,6 +24,7 @@
 
 #include "fsearch_config.h"
 #include "fsearch_database.h"
+#include "fsearch_database_entry.h"
 #include "fsearch_database_info.h"
 #include "fsearch_database_search_info.h"
 #include "fsearch_list_view.h"
@@ -596,6 +597,92 @@ on_fsearch_list_view_popup(FsearchListView *view, gpointer user_data) {
     return listview_popup_menu(user_data, win->db, win_id);
 }
 
+enum { DRAG_TARGET_URI_LIST = 1 };
+
+static void
+add_full_path_to_array(FsearchDatabaseEntry *entry, gpointer user_data) {
+    GPtrArray *paths = user_data;
+    GString *path = db_entry_get_path_full(entry);
+    if (path) {
+        g_ptr_array_add(paths, g_string_free(path, FALSE));
+    }
+}
+
+static int
+compare_paths(gconstpointer a, gconstpointer b) {
+    return g_strcmp0(*(const char **)a, *(const char **)b);
+}
+
+// Full paths of the selected results, sorted, so e.g. numbered clips arrive in order
+static GPtrArray *
+get_selected_paths(FsearchApplicationWindow *win) {
+    GPtrArray *paths = g_ptr_array_new_with_free_func(g_free);
+    fsearch_application_window_selection_for_each(win, add_full_path_to_array, paths);
+    g_ptr_array_sort(paths, compare_paths);
+    return paths;
+}
+
+static void
+on_listview_drag_begin(GtkWidget *widget, GdkDragContext *context, gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    g_autoptr(GPtrArray) paths = get_selected_paths(win);
+    if (paths->len == 0) {
+        return;
+    }
+    // Show the icon of the (first) dragged file under the pointer
+    g_autoptr(GFile) file = g_file_new_for_path(g_ptr_array_index(paths, 0));
+    g_autoptr(GFileInfo) info = g_file_query_info(file,
+                                                  G_FILE_ATTRIBUTE_STANDARD_ICON,
+                                                  G_FILE_QUERY_INFO_NONE,
+                                                  NULL,
+                                                  NULL);
+    GIcon *icon = info ? g_file_info_get_icon(info) : NULL;
+    if (icon) {
+        gtk_drag_set_icon_gicon(context, icon, 0, 0);
+    }
+    else {
+        gtk_drag_set_icon_name(context, paths->len > 1 ? "edit-copy" : "text-x-generic", 0, 0);
+    }
+}
+
+static void
+on_listview_drag_data_get(GtkWidget *widget,
+                          GdkDragContext *context,
+                          GtkSelectionData *data,
+                          guint info,
+                          guint time,
+                          gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    g_autoptr(GPtrArray) paths = get_selected_paths(win);
+    if (paths->len == 0) {
+        return;
+    }
+
+    if (info == DRAG_TARGET_URI_LIST) {
+        g_auto(GStrv) uris = g_new0(char *, paths->len + 1);
+        guint num_uris = 0;
+        for (guint i = 0; i < paths->len; ++i) {
+            char *uri = g_filename_to_uri(g_ptr_array_index(paths, i), NULL, NULL);
+            if (uri) {
+                uris[num_uris++] = uri;
+            }
+        }
+        gtk_selection_data_set_uris(data, uris);
+    }
+    else if (info == FSEARCH_LIST_VIEW_DRAG_TARGET_TEXT) {
+        // Dropped into a terminal or text field: the paths, one per line
+        g_autoptr(GString) text = g_string_new(NULL);
+        for (guint i = 0; i < paths->len; ++i) {
+            g_autofree char *display = g_filename_display_name(g_ptr_array_index(paths, i));
+            g_string_append(text, display);
+            if (i + 1 < paths->len) {
+                g_string_append_c(text, '\n');
+            }
+        }
+        gtk_selection_data_set_text(data, text->str, (gint)text->len);
+    }
+}
+
 static gboolean
 on_listview_key_press_event(GtkWidget *widget, GdkEvent *event, gpointer user_data) {
     FsearchApplicationWindow *win = user_data;
@@ -938,6 +1025,18 @@ fsearch_application_window_init_listview(FsearchApplicationWindow *win) {
     g_signal_connect_object(list_view, "row-popup", G_CALLBACK(on_fsearch_list_view_popup), win, G_CONNECT_AFTER);
     g_signal_connect_object(list_view, "row-activated", G_CALLBACK(on_fsearch_list_view_row_activated), win, G_CONNECT_AFTER);
     g_signal_connect(list_view, "key-press-event", G_CALLBACK(on_listview_key_press_event), win);
+
+    // Drag selected results into other applications (file manager, video editor, browser uploads, chat apps...)
+    // by grabbing them in the Name column, like in Everything. The receiving side decides between copy and move,
+    // the same way as for a drag from the file manager.
+    static const GtkTargetEntry drag_targets[] = {{"text/uri-list", 0, DRAG_TARGET_URI_LIST}};
+    fsearch_list_view_enable_row_drag(list_view,
+                                      drag_targets,
+                                      G_N_ELEMENTS(drag_targets),
+                                      GDK_ACTION_COPY | GDK_ACTION_MOVE | GDK_ACTION_LINK | GDK_ACTION_ASK,
+                                      DATABASE_INDEX_PROPERTY_NAME);
+    g_signal_connect(list_view, "drag-begin", G_CALLBACK(on_listview_drag_begin), win);
+    g_signal_connect(list_view, "drag-data-get", G_CALLBACK(on_listview_drag_data_get), win);
 
     win->result_view->list_view = list_view;
 }
