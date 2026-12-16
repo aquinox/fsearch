@@ -41,6 +41,51 @@ parse_function_date_modified(FsearchQueryParseContext *parse_ctx, bool is_empty_
 static GList *
 parse_function_depth(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
+// Other names for macros, modifiers and functions: the ones Everything uses, so its syntax just works, and Dutch ones.
+// Field names are matched case-insensitively, so DM:2025 works too.
+typedef struct FsearchFieldAlias {
+    const char *alias;
+    const char *name;
+} FsearchFieldAlias;
+
+static const FsearchFieldAlias field_aliases[] = {
+    // Everything
+    {"date", "dm"},
+    {"infolder", "parent"},
+    {"wfn", "exact"},
+    {"wholefilename", "exact"},
+    {"zip", "archive"},
+    {"exe", "app"},
+    {"picture", "pic"},
+    {"pictures", "pic"},
+    {"image", "pic"},
+    {"images", "pic"},
+    {"videos", "video"},
+    {"documents", "doc"},
+    {"document", "doc"},
+    // Dutch
+    {"datum", "dm"},
+    {"gewijzigd", "dm"},
+    {"grootte", "size"},
+    {"map", "folder"},
+    {"mappen", "folders"},
+    {"bestand", "file"},
+    {"bestanden", "files"},
+    {"extensie", "ext"},
+    {"pad", "path"},
+    {"diepte", "depth"},
+    {"leeg", "empty"},
+    {"foto", "pic"},
+    {"fotos", "pic"},
+    {"afbeelding", "pic"},
+    {"afbeeldingen", "pic"},
+    {"documenten", "doc"},
+    {"muziek", "audio"},
+    {"archief", "archive"},
+    {"begintmet", "startwith"},
+    {"eindigtmet", "endwith"},
+};
+
 static GList *
 parse_function_size(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
@@ -64,6 +109,12 @@ parse_function_extension(FsearchQueryParseContext *parse_ctx, bool is_empty_fiel
 
 static GList *
 parse_function_parent(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_startwith(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_endwith(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
 get_implicit_and_if_necessary(FsearchQueryParseContext *parse_ctx,
@@ -117,9 +168,11 @@ FsearchTokenFunction supported_functions[] = {
     {"datemodified", parse_function_date_modified},
     {"empty", parse_function_empty},
     {"ext", parse_function_extension},
+    {"endwith", parse_function_endwith},
     {"parent", parse_function_parent},
     {"parents", parse_function_depth},
     {"size", parse_function_size},
+    {"startwith", parse_function_startwith},
 };
 
 static GList *
@@ -336,6 +389,37 @@ parse_function_date_modified(FsearchQueryParseContext *parse_ctx, bool is_empty_
                                   (FsearchQueryIntegerParserFunc *)fsearch_date_time_parse_interval);
 }
 
+// Everything's startwith: and endwith:, as wildcard patterns
+static GList *
+parse_function_name_affix(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags, bool start) {
+    if (is_empty_field) {
+        return new_list(fsearch_query_node_new_match_everything(flags));
+    }
+    g_autoptr(GString) token_value = NULL;
+    if (!expect_word(parse_ctx->lexer, &token_value)) {
+        return new_list(fsearch_query_node_new_match_nothing());
+    }
+    g_autoptr(GString) pattern = g_string_sized_new(token_value->len + 8);
+    if (!start) {
+        g_string_append_c(pattern, '*');
+    }
+    g_string_append(pattern, token_value->str);
+    if (start) {
+        g_string_append_c(pattern, '*');
+    }
+    return new_list(fsearch_query_node_new_wildcard(pattern->str, flags));
+}
+
+static GList *
+parse_function_startwith(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_function_name_affix(parse_ctx, is_empty_field, flags, true);
+}
+
+static GList *
+parse_function_endwith(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_function_name_affix(parse_ctx, is_empty_field, flags, false);
+}
+
 static GList *
 parse_function_extension(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
     if (is_empty_field) {
@@ -406,7 +490,7 @@ parse_filter_macros(FsearchQueryParseContext *parse_ctx, GString *name, FsearchQ
     GList *res = NULL;
     for (uint32_t i = 0; i < parse_ctx->macro_filters->len; ++i) {
         FsearchFilter *filter = g_ptr_array_index(parse_ctx->macro_filters, i);
-        if (strcmp(name->str, filter->macro) != 0) {
+        if (fsearch_string_is_empty(filter->macro) || g_ascii_strcasecmp(name->str, filter->macro) != 0) {
             continue;
         }
 
@@ -458,13 +542,45 @@ parse_filter_macros(FsearchQueryParseContext *parse_ctx, GString *name, FsearchQ
 }
 
 static GList *
+parse_field_with_name(FsearchQueryParseContext *parse_ctx,
+                      GString *field_name,
+                      bool is_empty_field,
+                      FsearchQueryFlags flags,
+                      bool *found);
+
+static GList *
 parse_field(FsearchQueryParseContext *parse_ctx, GString *field_name, bool is_empty_field, FsearchQueryFlags flags) {
+    bool found = false;
+    GList *res = parse_field_with_name(parse_ctx, field_name, is_empty_field, flags, &found);
+    if (found) {
+        return res;
+    }
+    for (uint32_t i = 0; i < G_N_ELEMENTS(field_aliases); ++i) {
+        if (g_ascii_strcasecmp(field_aliases[i].alias, field_name->str) == 0) {
+            g_autoptr(GString) name = g_string_new(field_aliases[i].name);
+            res = parse_field_with_name(parse_ctx, name, is_empty_field, flags, &found);
+            if (found) {
+                return res;
+            }
+        }
+    }
+    g_debug("[parse_field] unknown field: %s", field_name->str);
+    return new_list(fsearch_query_node_new_match_nothing());
+}
+
+static GList *
+parse_field_with_name(FsearchQueryParseContext *parse_ctx,
+                      GString *field_name,
+                      bool is_empty_field,
+                      FsearchQueryFlags flags,
+                      bool *found) {
+    *found = true;
     // Macros have precedence over native fields
     GList *res = parse_filter_macros(parse_ctx, field_name, flags);
     if (!res) {
         for (uint32_t i = 0; i < G_N_ELEMENTS(supported_modifiers); ++i) {
             FsearchTokenModifier *modifier = &supported_modifiers[i];
-            if (!strcmp(modifier->name, field_name->str)) {
+            if (!g_ascii_strcasecmp(modifier->name, field_name->str)) {
                 if (modifier->flag_operation == ADD_FLAG) {
                     flags |= modifier->flag;
                 }
@@ -476,12 +592,16 @@ parse_field(FsearchQueryParseContext *parse_ctx, GString *field_name, bool is_em
         }
         for (uint32_t i = 0; i < G_N_ELEMENTS(supported_functions); ++i) {
             FsearchTokenFunction *function = &supported_functions[i];
-            if (!strcmp(function->name, field_name->str)) {
+            if (!g_ascii_strcasecmp(function->name, field_name->str)) {
                 return function->parser(parse_ctx, is_empty_field, flags);
             }
         }
     }
-    return res ? res : new_list(fsearch_query_node_new_match_nothing());
+    if (res) {
+        return res;
+    }
+    *found = false;
+    return NULL;
 }
 
 static GList *

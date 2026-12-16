@@ -13,6 +13,7 @@ test_database_file = executable('test_database_file', 'test_database_file.c', de
 test_database_scan = executable('test_database_scan', 'test_database_scan.c', dependencies : libfsearch_core_dep)
 test_database_search_view = executable('test_database_search_view', 'test_database_search_view.c', dependencies : libfsearch_core_dep)
 test_drives = executable('test_drives', 'test_drives.c', dependencies : libfsearch_core_dep)
+test_query_everything = executable('test_query_everything', 'test_query_everything.c', dependencies : libfsearch_core_dep)
 
 test('test_database',
      test_database,
@@ -117,6 +118,13 @@ test('test_database_scan',
 )
 test('test_drives',
      test_drives,
+     env : [
+         'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
+         'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
+     ],
+)
+test('test_query_everything',
+     test_query_everything,
      env : [
          'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
          'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
