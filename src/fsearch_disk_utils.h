@@ -34,4 +34,16 @@ fsearch_disk_utils_path_has_mounts_below(const char *path);
 uint32_t
 fsearch_disk_utils_get_num_scan_threads(void);
 
+// Whether a folder's modification and change times on this file system reliably change whenever something is
+// created, deleted or renamed in it. `fd` is any file descriptor on the file system (O_PATH is fine), `dev`
+// its device id. True for the usual Linux file systems and NTFS; false for FAT and exFAT (Windows and cameras
+// don't update folder times there), network and other FUSE file systems, and anything unknown.
+bool
+fsearch_disk_utils_folder_times_reliable(int fd, dev_t dev);
+
+// Whether a folder's link count on this file system is 2 plus its number of subfolders (ext4, XFS, F2FS, JFS,
+// ReiserFS, tmpfs). Others, like btrfs and NTFS, report something else.
+bool
+fsearch_disk_utils_folder_link_count_reliable(int fd);
+
 G_END_DECLS

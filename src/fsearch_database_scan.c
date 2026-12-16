@@ -12,11 +12,14 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <unistd.h>
 
 enum {
     WALK_OK = 0,
     WALK_BADIO,
     WALK_CANCEL,
+    // Quick rescan: a folder that looked unchanged turned out to be different, read it after all
+    WALK_CHANGED,
 };
 
 typedef struct DatabaseWalkContext {
@@ -34,6 +37,9 @@ typedef struct DatabaseWalkContext {
     gpointer status_cb_data;
     ssize_t file_handle_payload;
     dev_t root_device_id;
+    // Quick rescans only
+    FsearchScanSnapshot *snapshot;
+    GArray *device_reliability; // DeviceReliability, cache for fsearch_disk_utils_folder_times_reliable()
 } DatabaseWalkContext;
 
 static void
@@ -140,64 +146,395 @@ add_file(DatabaseWalkContext *walk_context,
     return file_entry;
 }
 
+static const int stat_flags = AT_SYMLINK_NOFOLLOW
+#ifdef AT_NO_AUTOMOUNT
+                               | AT_NO_AUTOMOUNT
+#endif
+    ;
+
+/*
+ * Folder listings
+ * ===============
+ * For the sequential walk, i.e. spinning disks: a folder's entries are read first and then stat-ed in the order of
+ * their inode numbers. Inode numbers roughly follow where the inodes are stored (ext4, XFS and btrfs; on NTFS they
+ * are the MFT record numbers), so the inode tables get read more or less front to back instead of in name hash
+ * order, which saves seeks in big folders. The parallel walk for SSDs doesn't do this, there it only costs time.
+ */
+typedef struct {
+    ino_t ino;
+    uint32_t name_offset;
+    uint16_t name_len;
+} FolderListEntry;
+
+typedef struct {
+    GArray *entries;
+    GString *names; // NUL terminated names, one after the other
+} FolderListing;
+
+static void
+folder_listing_init(FolderListing *listing) {
+    listing->entries = g_array_new(FALSE, FALSE, sizeof(FolderListEntry));
+    listing->names = g_string_sized_new(1024);
+}
+
+static void
+folder_listing_clear(FolderListing *listing) {
+    g_clear_pointer(&listing->entries, g_array_unref);
+    if (listing->names) {
+        g_string_free(listing->names, TRUE);
+        listing->names = NULL;
+    }
+}
+
+static inline const char *
+folder_listing_get_name(FolderListing *listing, const FolderListEntry *entry) {
+    return listing->names->str + entry->name_offset;
+}
+
 static int
-db_folder_scan_recursive(DatabaseWalkContext *walk_context, FsearchDatabaseEntry *parent) {
-    if (g_cancellable_is_cancelled(walk_context->cancellable)) {
-        g_debug("[db_scan] cancelled");
-        return WALK_CANCEL;
-    }
+compare_folder_list_entries(gconstpointer a, gconstpointer b) {
+    const ino_t ino_a = ((const FolderListEntry *)a)->ino;
+    const ino_t ino_b = ((const FolderListEntry *)b)->ino;
+    return (ino_a > ino_b) - (ino_a < ino_b);
+}
 
-    GString *path = walk_context->path;
-    g_string_append_c(path, G_DIR_SEPARATOR);
-
-    // remember end of parent path
-    const gsize path_len = path->len;
-
-    DIR *dir = opendir(path->str);
-    if (!dir) {
-        g_debug("[db_scan] failed to open directory: %s", path->str);
-        return WALK_BADIO;
-    }
-
-    const int dir_fd = dirfd(dir);
-
-    const double elapsed_seconds = g_timer_elapsed(walk_context->timer, NULL);
-    if (elapsed_seconds > 0.1) {
-        if (walk_context->status_cb) {
-            walk_context->status_cb(path->str, walk_context->status_cb_data);
-        }
-        g_timer_start(walk_context->timer);
-    }
-
+// Reads all entries of `dir` except "." and "..", sorted by inode number. Returns false if cancelled.
+static bool
+folder_listing_read(FolderListing *listing, DIR *dir, GCancellable *cancellable) {
     struct dirent *dent = NULL;
     while ((dent = readdir(dir))) {
-        if (g_cancellable_is_cancelled(walk_context->cancellable)) {
-            g_debug("[db_scan] cancelled");
-            g_clear_pointer(&dir, closedir);
-            return WALK_CANCEL;
+        if (g_cancellable_is_cancelled(cancellable)) {
+            return false;
         }
-
-        // TODO: we can test for hidden here to avoid stat call
-
         if (!strcmp(dent->d_name, ".") || !strcmp(dent->d_name, "..")) {
             continue;
         }
-        const size_t d_name_len = strlen(dent->d_name);
-        if (d_name_len > UINT16_MAX) {
-            g_warning("[db_scan] file name too long, skipping: \"%s\" (len: %zd)", dent->d_name, d_name_len);
+        const size_t name_len = strlen(dent->d_name);
+        if (name_len > UINT16_MAX) {
+            g_warning("[db_scan] file name too long, skipping: \"%s\" (len: %zd)", dent->d_name, name_len);
             continue;
         }
+        const FolderListEntry entry = {
+            .ino = dent->d_ino,
+            .name_offset = (uint32_t)listing->names->len,
+            .name_len = (uint16_t)name_len,
+        };
+        g_string_append_len(listing->names, dent->d_name, (gssize)name_len);
+        g_string_append_c(listing->names, '\0');
+        g_array_append_val(listing->entries, entry);
+    }
+    g_array_sort(listing->entries, compare_folder_list_entries);
+    return true;
+}
+
+/*
+ * Quick rescans
+ * =============
+ * A snapshot holds what the previous scan found. A folder whose modification time is still the one from the
+ * snapshot and whose change time (ctime: bumped by every create, delete or rename inside the folder, and unlike
+ * the modification time not something programs can set back) is older than the previous scan still has the same
+ * entries. Those are taken from the snapshot instead of being read and stat-ed again; only its subfolders get
+ * stat-ed, to find changes further down. A walk over a mostly unchanged disk then costs one stat per folder
+ * instead of one per file and folder, plus reading every folder.
+ *
+ * What it can't see: a file that got overwritten in place (same name, same folder) keeps its old size and date,
+ * since that doesn't touch the folder. Files that were new or recently changed around the previous scan are
+ * stat-ed again, which covers files that were still being written. File systems whose folder times can't be
+ * trusted (FAT, exFAT, network shares, anything unknown) are always read in full.
+ */
+typedef struct {
+    size_t name_offset;
+    int64_t mtime;
+    uint32_t first_child; // into FsearchScanSnapshot.children
+    uint32_t num_children;
+    uint32_t first_file; // into FsearchScanSnapshot.files
+    uint32_t num_files;
+    uint16_t name_len;
+} SnapshotFolder;
+
+typedef struct {
+    size_t name_offset;
+    int64_t size;
+    int64_t mtime;
+    uint16_t name_len;
+} SnapshotFile;
+
+struct FsearchScanSnapshot {
+    SnapshotFolder *folders; // [0] is the root
+    uint32_t num_folders;
+    uint32_t *children; // folder indices, grouped by parent
+    SnapshotFile *files; // grouped by parent
+    uint32_t num_files;
+    char *names;
+    int64_t reference_time;
+
+    uint32_t num_folders_reused;
+    uint32_t num_folders_read;
+};
+
+static size_t
+snapshot_copy_name(FsearchScanSnapshot *snapshot, size_t pos, FsearchDatabaseEntry *entry, uint16_t *name_len_out) {
+    const uint16_t name_len = db_entry_get_name_len(entry);
+    memcpy(snapshot->names + pos, db_entry_get_name_raw(entry), name_len);
+    snapshot->names[pos + name_len] = '\0';
+    *name_len_out = name_len;
+    return pos + name_len + 1;
+}
+
+FsearchScanSnapshot *
+fsearch_scan_snapshot_new(DynamicArray *folders, DynamicArray *files, int64_t reference_time) {
+    const uint32_t num_folders = folders ? darray_get_num_items(folders) : 0;
+    const uint32_t num_files = files ? darray_get_num_items(files) : 0;
+    if (num_folders == 0) {
+        return NULL;
+    }
+
+    g_autoptr(GHashTable) folder_indices = g_hash_table_new(g_direct_hash, g_direct_equal);
+    size_t names_size = 0;
+    for (uint32_t i = 0; i < num_folders; ++i) {
+        FsearchDatabaseEntry *folder = darray_get_item(folders, i);
+        g_hash_table_insert(folder_indices, folder, GUINT_TO_POINTER(i + 1));
+        names_size += db_entry_get_name_len(folder) + 1;
+    }
+
+    // Parent of every folder and file, as folder index
+    g_autofree uint32_t *folder_parents = g_new(uint32_t, num_folders);
+    g_autofree uint32_t *file_parents = g_new(uint32_t, MAX(num_files, 1));
+    g_autofree uint32_t *num_children = g_new0(uint32_t, num_folders);
+    g_autofree uint32_t *num_files_in = g_new0(uint32_t, num_folders);
+
+    folder_parents[0] = UINT32_MAX;
+    for (uint32_t i = 1; i < num_folders; ++i) {
+        const guint parent = GPOINTER_TO_UINT(
+            g_hash_table_lookup(folder_indices, db_entry_get_parent(darray_get_item(folders, i))));
+        if (parent == 0) {
+            g_debug("[db_scan] snapshot: folder outside of the tree, not using it");
+            return NULL;
+        }
+        folder_parents[i] = parent - 1;
+        num_children[parent - 1]++;
+    }
+    FsearchDatabaseEntry *last_parent_entry = NULL;
+    uint32_t last_parent = 0;
+    for (uint32_t i = 0; i < num_files; ++i) {
+        FsearchDatabaseEntry *file = darray_get_item(files, i);
+        FsearchDatabaseEntry *parent_entry = db_entry_get_parent(file);
+        if (parent_entry != last_parent_entry || !last_parent_entry) {
+            const guint parent = GPOINTER_TO_UINT(g_hash_table_lookup(folder_indices, parent_entry));
+            if (parent == 0) {
+                g_debug("[db_scan] snapshot: file outside of the tree, not using it");
+                return NULL;
+            }
+            last_parent_entry = parent_entry;
+            last_parent = parent - 1;
+        }
+        file_parents[i] = last_parent;
+        num_files_in[last_parent]++;
+        names_size += db_entry_get_name_len(file) + 1;
+    }
+
+    FsearchScanSnapshot *snapshot = g_new0(FsearchScanSnapshot, 1);
+    snapshot->num_folders = num_folders;
+    snapshot->num_files = num_files;
+    snapshot->reference_time = reference_time;
+    snapshot->folders = g_new0(SnapshotFolder, num_folders);
+    snapshot->children = g_new(uint32_t, num_folders);
+    snapshot->files = g_new(SnapshotFile, MAX(num_files, 1));
+    snapshot->names = g_malloc(MAX(names_size, 1));
+
+    // Lay out the children and files of every folder one after the other
+    uint32_t next_child = 0;
+    uint32_t next_file = 0;
+    for (uint32_t i = 0; i < num_folders; ++i) {
+        snapshot->folders[i].first_child = next_child;
+        snapshot->folders[i].first_file = next_file;
+        next_child += num_children[i];
+        next_file += num_files_in[i];
+    }
+
+    size_t name_pos = 0;
+    for (uint32_t i = 0; i < num_folders; ++i) {
+        FsearchDatabaseEntry *folder = darray_get_item(folders, i);
+        SnapshotFolder *snapshot_folder = &snapshot->folders[i];
+        snapshot_folder->name_offset = name_pos;
+        name_pos = snapshot_copy_name(snapshot, name_pos, folder, &snapshot_folder->name_len);
+        snapshot_folder->mtime = db_entry_get_mtime(folder);
+        if (i > 0) {
+            SnapshotFolder *parent = &snapshot->folders[folder_parents[i]];
+            snapshot->children[parent->first_child + parent->num_children++] = i;
+        }
+    }
+    for (uint32_t i = 0; i < num_files; ++i) {
+        FsearchDatabaseEntry *file = darray_get_item(files, i);
+        SnapshotFolder *parent = &snapshot->folders[file_parents[i]];
+        SnapshotFile *snapshot_file = &snapshot->files[parent->first_file + parent->num_files++];
+        snapshot_file->name_offset = name_pos;
+        name_pos = snapshot_copy_name(snapshot, name_pos, file, &snapshot_file->name_len);
+        snapshot_file->size = db_entry_get_size(file);
+        snapshot_file->mtime = db_entry_get_mtime(file);
+    }
+
+    return snapshot;
+}
+
+void
+fsearch_scan_snapshot_free(FsearchScanSnapshot *snapshot) {
+    if (!snapshot) {
+        return;
+    }
+    g_clear_pointer(&snapshot->folders, g_free);
+    g_clear_pointer(&snapshot->children, g_free);
+    g_clear_pointer(&snapshot->files, g_free);
+    g_clear_pointer(&snapshot->names, g_free);
+    g_free(snapshot);
+}
+
+void
+fsearch_scan_snapshot_get_stats(FsearchScanSnapshot *snapshot, uint32_t *num_folders_reused, uint32_t *num_folders_read) {
+    g_return_if_fail(snapshot);
+    if (num_folders_reused) {
+        *num_folders_reused = snapshot->num_folders_reused;
+    }
+    if (num_folders_read) {
+        *num_folders_read = snapshot->num_folders_read;
+    }
+}
+
+/*
+ * Sequential walk
+ * ===============
+ * One folder at a time, depth first: all entries of a folder are stat-ed (in inode order) before going down into
+ * its subfolders (in inode order as well). Also does quick rescans, when there's a snapshot.
+ */
+typedef struct {
+    const char *name; // points into the parent's listing or the snapshot
+    uint16_t name_len;
+    FsearchDatabaseEntry *folder;
+    int64_t snapshot_idx; // -1 if the previous scan didn't have this folder
+    ino_t ino;
+    dev_t dev;
+    nlink_t nlink;
+    time_t mtime;
+    time_t ctime;
+} SubfolderJob;
+
+typedef struct {
+    dev_t dev;
+    bool times_reliable;
+    bool link_count_reliable;
+} DeviceReliability;
+
+static int
+compare_subfolder_jobs(gconstpointer a, gconstpointer b) {
+    const ino_t ino_a = ((const SubfolderJob *)a)->ino;
+    const ino_t ino_b = ((const SubfolderJob *)b)->ino;
+    return (ino_a > ino_b) - (ino_a < ino_b);
+}
+
+static void
+walk_report_progress_sequential(DatabaseWalkContext *walk_context) {
+    if (g_timer_elapsed(walk_context->timer, NULL) > 0.1) {
+        if (walk_context->status_cb) {
+            walk_context->status_cb(walk_context->path->str, walk_context->status_cb_data);
+        }
+        g_timer_start(walk_context->timer);
+    }
+}
+
+static const DeviceReliability *
+walk_get_device_reliability(DatabaseWalkContext *walk_context, int fd, dev_t dev) {
+    if (!walk_context->device_reliability) {
+        walk_context->device_reliability = g_array_new(FALSE, FALSE, sizeof(DeviceReliability));
+    }
+    for (guint i = 0; i < walk_context->device_reliability->len; ++i) {
+        const DeviceReliability *known = &g_array_index(walk_context->device_reliability, DeviceReliability, i);
+        if (known->dev == dev) {
+            return known;
+        }
+    }
+    const DeviceReliability entry = {
+        .dev = dev,
+        .times_reliable = fsearch_disk_utils_folder_times_reliable(fd, dev),
+        .link_count_reliable = fsearch_disk_utils_folder_link_count_reliable(fd),
+    };
+    g_debug("[db_scan] quick rescan: folder times on device %u:%u %s",
+            major(dev),
+            minor(dev),
+            entry.times_reliable ? "can be trusted" : "can't be trusted, reading every folder");
+    g_array_append_val(walk_context->device_reliability, entry);
+    return &g_array_index(walk_context->device_reliability, DeviceReliability, walk_context->device_reliability->len - 1);
+}
+
+static int
+walk_folder(DatabaseWalkContext *walk_context, int parent_fd, const SubfolderJob *job, bool is_top);
+
+// Reads the folder and stats everything in it
+static int
+walk_folder_read(DatabaseWalkContext *walk_context, int parent_fd, const SubfolderJob *job, bool is_top) {
+    GString *path = walk_context->path;
+    // `path` ends with a separator
+    const gsize path_len = path->len;
+
+    const int fd = is_top ? open(path->str, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+                          : openat(parent_fd, job->name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        g_debug("[db_scan] failed to open directory: %s", path->str);
+        return WALK_BADIO;
+    }
+    DIR *dir = fdopendir(fd);
+    if (!dir) {
+        g_debug("[db_scan] failed to open directory: %s", path->str);
+        close(fd);
+        return WALK_BADIO;
+    }
+    if (walk_context->snapshot) {
+        walk_context->snapshot->num_folders_read++;
+    }
+
+    walk_report_progress_sequential(walk_context);
+
+    FolderListing listing;
+    folder_listing_init(&listing);
+    if (!folder_listing_read(&listing, dir, walk_context->cancellable)) {
+        folder_listing_clear(&listing);
+        g_clear_pointer(&dir, closedir);
+        return WALK_CANCEL;
+    }
+
+    // The subfolders the previous scan found here, by name, so changes further down can still be found quickly
+    g_autoptr(GHashTable) known_subfolders = NULL;
+    FsearchScanSnapshot *snapshot = walk_context->snapshot;
+    if (snapshot && job->snapshot_idx >= 0) {
+        const SnapshotFolder *snapshot_folder = &snapshot->folders[job->snapshot_idx];
+        if (snapshot_folder->num_children > 0) {
+            known_subfolders = g_hash_table_new(g_str_hash, g_str_equal);
+            for (uint32_t i = 0; i < snapshot_folder->num_children; ++i) {
+                const uint32_t child_idx = snapshot->children[snapshot_folder->first_child + i];
+                g_hash_table_insert(known_subfolders,
+                                    snapshot->names + snapshot->folders[child_idx].name_offset,
+                                    GUINT_TO_POINTER(child_idx + 1));
+            }
+        }
+    }
+
+    g_autoptr(GArray) subfolders = g_array_new(FALSE, FALSE, sizeof(SubfolderJob));
+    const int dir_fd = dirfd(dir);
+    int res = WALK_OK;
+    for (guint i = 0; i < listing.entries->len; ++i) {
+        if (g_cancellable_is_cancelled(walk_context->cancellable)) {
+            g_debug("[db_scan] cancelled");
+            res = WALK_CANCEL;
+            break;
+        }
+        const FolderListEntry *entry = &g_array_index(listing.entries, FolderListEntry, i);
+        const char *name = folder_listing_get_name(&listing, entry);
 
         // create full path of file/folder
         g_string_truncate(path, path_len);
-        g_string_append_len(path, dent->d_name, d_name_len);
+        g_string_append_len(path, name, entry->name_len);
 
         struct stat st;
-        int stat_flags = AT_SYMLINK_NOFOLLOW;
-#ifdef AT_NO_AUTOMOUNT
-        stat_flags |= AT_NO_AUTOMOUNT;
-#endif
-        if (fstatat(dir_fd, dent->d_name, &st, stat_flags)) {
+        if (fstatat(dir_fd, name, &st, stat_flags)) {
             g_debug("[db_scan] can't stat: %s", path->str);
             continue;
         }
@@ -208,23 +545,207 @@ db_folder_scan_recursive(DatabaseWalkContext *walk_context, FsearchDatabaseEntry
         }
 
         const bool is_dir = S_ISDIR(st.st_mode);
-        if (fsearch_database_exclude_manager_excludes(walk_context->exclude_manager, path->str, dent->d_name, is_dir)) {
+        if (fsearch_database_exclude_manager_excludes(walk_context->exclude_manager, path->str, name, is_dir)) {
             g_debug("[db_scan] excluded: %s", path->str);
             continue;
         }
 
         if (is_dir) {
-            db_folder_scan_recursive(
-                walk_context,
-                add_folder(walk_context, dent->d_name, d_name_len, path->str, st.st_mtime, parent));
+            FsearchDatabaseEntry *folder = add_folder(walk_context, name, entry->name_len, path->str, st.st_mtime, job->folder);
+            if (!folder) {
+                continue;
+            }
+            SubfolderJob subfolder = {
+                .name = name,
+                .name_len = entry->name_len,
+                .folder = folder,
+                .snapshot_idx = -1,
+                .ino = st.st_ino,
+                .dev = st.st_dev,
+                .nlink = st.st_nlink,
+                .mtime = st.st_mtime,
+                .ctime = st.st_ctime,
+            };
+            if (known_subfolders) {
+                const guint child_idx = GPOINTER_TO_UINT(g_hash_table_lookup(known_subfolders, name));
+                if (child_idx > 0) {
+                    subfolder.snapshot_idx = child_idx - 1;
+                }
+            }
+            g_array_append_val(subfolders, subfolder);
         }
         else {
-            add_file(walk_context, dent->d_name, d_name_len, st.st_size, st.st_mtime, parent);
+            add_file(walk_context, name, entry->name_len, st.st_size, st.st_mtime, job->folder);
         }
     }
 
+    // `subfolders` is in inode order already
+    for (guint i = 0; i < subfolders->len && res == WALK_OK; ++i) {
+        const SubfolderJob *subfolder = &g_array_index(subfolders, SubfolderJob, i);
+        g_string_truncate(path, path_len);
+        g_string_append_len(path, subfolder->name, subfolder->name_len);
+        if (walk_folder(walk_context, dir_fd, subfolder, false) == WALK_CANCEL) {
+            res = WALK_CANCEL;
+        }
+    }
+
+    folder_listing_clear(&listing);
     g_clear_pointer(&dir, closedir);
-    return WALK_OK;
+    return res;
+}
+
+typedef struct {
+    uint32_t file_idx;
+    off_t size;
+    time_t mtime;
+} RefreshedFile;
+
+// Quick rescan of a folder that looks unchanged: takes its entries from the snapshot. Checks everything first and
+// returns WALK_CHANGED, before adding anything, if the folder turns out to be different after all.
+static int
+walk_folder_reuse(DatabaseWalkContext *walk_context, int parent_fd, const SubfolderJob *job) {
+    FsearchScanSnapshot *snapshot = walk_context->snapshot;
+    const SnapshotFolder *snapshot_folder = &snapshot->folders[job->snapshot_idx];
+    GString *path = walk_context->path;
+    const gsize path_len = path->len;
+
+    // O_PATH: no need to open the folder for reading (and no open/close round trip on FUSE file systems)
+    const int fd = openat(parent_fd, job->name, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        return WALK_CHANGED;
+    }
+    const DeviceReliability *device = walk_get_device_reliability(walk_context, fd, job->dev);
+    if (!device->times_reliable) {
+        close(fd);
+        return WALK_CHANGED;
+    }
+    // Staying on one file system: a subfolder that had a drive mounted on it was left out of the snapshot. Once
+    // the drive is gone, the folder underneath belongs in the index, and nothing about this folder changed except
+    // that it now has a subfolder we don't know. Its link count (2 plus its number of subfolders) shows that, on
+    // file systems that keep it. Subfolders left out by exclude rules make it differ too, which only costs a read.
+    if (walk_context->one_file_system
+        && (!device->link_count_reliable || job->nlink != 2 + (nlink_t)snapshot_folder->num_children)) {
+        close(fd);
+        return WALK_CHANGED;
+    }
+
+    g_autoptr(GArray) subfolders = g_array_sized_new(FALSE, FALSE, sizeof(SubfolderJob), snapshot_folder->num_children);
+    for (uint32_t i = 0; i < snapshot_folder->num_children; ++i) {
+        const uint32_t child_idx = snapshot->children[snapshot_folder->first_child + i];
+        const SnapshotFolder *child = &snapshot->folders[child_idx];
+        const char *name = snapshot->names + child->name_offset;
+        struct stat st;
+        if (fstatat(fd, name, &st, stat_flags) || !S_ISDIR(st.st_mode)
+            || (walk_context->one_file_system && st.st_dev != walk_context->root_device_id)) {
+            close(fd);
+            return WALK_CHANGED;
+        }
+        const SubfolderJob subfolder = {
+            .name = name,
+            .name_len = child->name_len,
+            .snapshot_idx = child_idx,
+            .ino = st.st_ino,
+            .dev = st.st_dev,
+            .nlink = st.st_nlink,
+            .mtime = st.st_mtime,
+            .ctime = st.st_ctime,
+        };
+        g_array_append_val(subfolders, subfolder);
+    }
+
+    // Files that were new or changed around the previous scan may have been written to since then
+    g_autoptr(GArray) refreshed = g_array_new(FALSE, FALSE, sizeof(RefreshedFile));
+    for (uint32_t i = 0; i < snapshot_folder->num_files; ++i) {
+        const uint32_t file_idx = snapshot_folder->first_file + i;
+        const SnapshotFile *file = &snapshot->files[file_idx];
+        if (file->mtime < snapshot->reference_time) {
+            continue;
+        }
+        struct stat st;
+        if (fstatat(fd, snapshot->names + file->name_offset, &st, stat_flags) || S_ISDIR(st.st_mode)) {
+            close(fd);
+            return WALK_CHANGED;
+        }
+        const RefreshedFile refreshed_file = {.file_idx = file_idx, .size = st.st_size, .mtime = st.st_mtime};
+        g_array_append_val(refreshed, refreshed_file);
+    }
+
+    if (g_cancellable_is_cancelled(walk_context->cancellable)) {
+        close(fd);
+        return WALK_CANCEL;
+    }
+
+    snapshot->num_folders_reused++;
+    walk_report_progress_sequential(walk_context);
+
+    guint next_refreshed = 0;
+    for (uint32_t i = 0; i < snapshot_folder->num_files; ++i) {
+        const uint32_t file_idx = snapshot_folder->first_file + i;
+        const SnapshotFile *file = &snapshot->files[file_idx];
+        off_t size = file->size;
+        time_t mtime = file->mtime;
+        if (next_refreshed < refreshed->len) {
+            const RefreshedFile *refreshed_file = &g_array_index(refreshed, RefreshedFile, next_refreshed);
+            if (refreshed_file->file_idx == file_idx) {
+                size = refreshed_file->size;
+                mtime = refreshed_file->mtime;
+                next_refreshed++;
+            }
+        }
+        add_file(walk_context, snapshot->names + file->name_offset, file->name_len, size, mtime, job->folder);
+    }
+
+    g_array_sort(subfolders, compare_subfolder_jobs);
+    for (guint i = 0; i < subfolders->len; ++i) {
+        SubfolderJob *subfolder = &g_array_index(subfolders, SubfolderJob, i);
+        g_string_truncate(path, path_len);
+        g_string_append_len(path, subfolder->name, subfolder->name_len);
+        subfolder->folder = add_folder(walk_context, subfolder->name, subfolder->name_len, path->str, subfolder->mtime, job->folder);
+    }
+
+    int res = WALK_OK;
+    for (guint i = 0; i < subfolders->len && res == WALK_OK; ++i) {
+        const SubfolderJob *subfolder = &g_array_index(subfolders, SubfolderJob, i);
+        if (!subfolder->folder) {
+            continue;
+        }
+        g_string_truncate(path, path_len);
+        g_string_append_len(path, subfolder->name, subfolder->name_len);
+        if (walk_folder(walk_context, fd, subfolder, false) == WALK_CANCEL) {
+            res = WALK_CANCEL;
+        }
+    }
+    close(fd);
+    return res;
+}
+
+// Walks the folder of `job`, whose entry already exists. `walk_context->path` holds its path (without a
+// separator at the end). The top folder of a scan is opened by that path, everything else relative to
+// `parent_fd`, the parent folder.
+static int
+walk_folder(DatabaseWalkContext *walk_context, int parent_fd, const SubfolderJob *job, bool is_top) {
+    if (g_cancellable_is_cancelled(walk_context->cancellable)) {
+        g_debug("[db_scan] cancelled");
+        return WALK_CANCEL;
+    }
+
+    GString *path = walk_context->path;
+    g_string_append_c(path, G_DIR_SEPARATOR);
+    const gsize path_len = path->len;
+
+    // The top folder is always read: that's cheap and spares us special cases (a symlink as include, ...)
+    FsearchScanSnapshot *snapshot = walk_context->snapshot;
+    if (snapshot && !is_top && job->snapshot_idx >= 0) {
+        const SnapshotFolder *snapshot_folder = &snapshot->folders[job->snapshot_idx];
+        if (job->mtime == snapshot_folder->mtime && job->ctime < snapshot->reference_time) {
+            const int res = walk_folder_reuse(walk_context, parent_fd, job);
+            if (res != WALK_CHANGED) {
+                return res;
+            }
+            g_string_truncate(path, path_len);
+        }
+    }
+    return walk_folder_read(walk_context, parent_fd, job, is_top);
 }
 
 /*
@@ -747,6 +1268,7 @@ db_scan_folder(const char *path,
                FsearchFolderMonitorInotify *inotify_monitor,
                bool one_file_system,
                uint32_t num_threads,
+               FsearchScanSnapshot *snapshot,
                GCancellable *cancellable,
                void (*status_cb)(const char *, gpointer),
                gpointer status_cb_data) {
@@ -802,16 +1324,30 @@ db_scan_folder(const char *path,
         return false;
     }
 
-    uint32_t res = WALK_OK;
+    int res = WALK_OK;
+    if (snapshot && !top_has_external_parent) {
+        // Quick rescan. Mostly stats folders, which needs no parallel walk.
+        walk_context.snapshot = snapshot;
+        snapshot->num_folders_reused = 0;
+        snapshot->num_folders_read = 0;
+        const SubfolderJob top = {.folder = parent, .snapshot_idx = 0};
+        res = walk_folder(&walk_context, AT_FDCWD, &top, true);
+        g_debug("[db_scan] quick rescan of %s: %u folders unchanged, %u folders read",
+                path,
+                snapshot->num_folders_reused,
+                snapshot->num_folders_read);
+    }
     // The parallel walk sums up folder sizes at the end, which only works when this scan owns the whole
-    // tree up to its root. Rescans of a subfolder (linked into an existing tree) use the classic walk.
-    if (num_threads > 1 && !top_has_external_parent) {
+    // tree up to its root. Rescans of a subfolder (linked into an existing tree) use the sequential walk.
+    else if (num_threads > 1 && !top_has_external_parent) {
         g_debug("[db_scan] parallel scan with %u threads: %s", num_threads, path);
         res = db_scan_folder_parallel(&walk_context, parent, path, num_threads);
     }
     else {
-        res = db_folder_scan_recursive(&walk_context, parent);
+        const SubfolderJob top = {.folder = parent, .snapshot_idx = -1};
+        res = walk_folder(&walk_context, AT_FDCWD, &top, true);
     }
+    g_clear_pointer(&walk_context.device_reliability, g_array_unref);
 
     if (res == WALK_OK) {
         return true;

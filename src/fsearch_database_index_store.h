@@ -73,8 +73,14 @@ fsearch_database_index_store_start_monitoring(FsearchDatabaseIndexStore *store);
 bool
 fsearch_database_index_store_is_running(FsearchDatabaseIndexStore *store);
 
+// With `quick`, the new index reuses what the current index holds for folders that haven't changed
 FsearchDatabaseIndex *
-fsearch_database_index_store_create_index_for_rescan(FsearchDatabaseIndexStore *store, const char *path);
+fsearch_database_index_store_create_index_for_rescan(FsearchDatabaseIndexStore *store, const char *path, bool quick);
+
+// Makes fsearch_database_index_store_start() a quick rescan: folders that haven't changed since `previous`
+// (the store this one is going to replace) was scanned are taken from it instead of being read again
+void
+fsearch_database_index_store_set_previous_store(FsearchDatabaseIndexStore *store, FsearchDatabaseIndexStore *previous);
 
 bool
 fsearch_database_index_store_replace_index(FsearchDatabaseIndexStore *store, FsearchDatabaseIndex *new_index);

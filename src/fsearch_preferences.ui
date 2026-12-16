@@ -195,6 +195,24 @@
                           </packing>
                         </child>
                         <child>
+                          <object class="GtkCheckButton" id="quick_rescan_button">
+                            <property name="label" translatable="yes">Quick rescans: only read folders that changed</property>
+                            <property name="visible">True</property>
+                            <property name="can-focus">True</property>
+                            <property name="receives-default">False</property>
+                            <property name="has-tooltip">True</property>
+                            <property name="draw-indicator">True</property>
+                            <signal name="focus-out-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                            <signal name="leave-notify-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                            <signal name="query-tooltip" handler="on_help_show" object="help_quick_rescan" swapped="no"/>
+                          </object>
+                          <packing>
+                            <property name="expand">False</property>
+                            <property name="fill">True</property>
+                            <property name="position">7</property>
+                          </packing>
+                        </child>
+                        <child>
                           <object class="GtkFrame" id="action_after_file_open_frame">
                             <property name="visible">True</property>
                             <property name="can-focus">False</property>
@@ -298,7 +316,7 @@
                           <packing>
                             <property name="expand">False</property>
                             <property name="fill">True</property>
-                            <property name="position">7</property>
+                            <property name="position">8</property>
                           </packing>
                         </child>
                       </object>
@@ -1684,6 +1702,25 @@ Where folders appear relative to files. With a mixed setting, sorting by size sh
                     <property name="name">folder_sort_mode</property>
                     <property name="title">folder_sort_mode</property>
                     <property name="position">45</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="help_quick_rescan">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="label" translatable="yes">&lt;b&gt;Quick rescans:&lt;/b&gt;
+
+Rescans after launch and on schedule only read the folders that changed since the previous scan; everything else is taken from the database. On large drives that takes seconds or minutes instead of hours.
+
+A file that was overwritten in place (same name, same folder) can keep its old size and date until the next full scan. Update Database always does a full scan. FAT and exFAT drives and network folders are always read in full.</property>
+                    <property name="use-markup">True</property>
+                    <property name="wrap">True</property>
+                    <property name="selectable">True</property>
+                  </object>
+                  <packing>
+                    <property name="name">quick_rescan</property>
+                    <property name="title">quick_rescan</property>
+                    <property name="position">46</property>
                   </packing>
                 </child>
               </object>

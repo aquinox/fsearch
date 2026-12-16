@@ -51,6 +51,7 @@ struct _FsearchPreferencesDialog {
     GtkToggleButton *show_indexing_status_button;
     GtkToggleButton *keep_running_button;
     GtkToggleButton *autostart_button;
+    GtkToggleButton *quick_rescan_button;
     GtkToggleButton *size_date_descending_button;
     GtkComboBox *folder_sort_mode_combo;
 
@@ -156,6 +157,7 @@ update_config(FsearchPreferencesDialog *self) {
 
     self->config->action_after_file_open = gtk_combo_box_get_active(self->action_after_file_open);
     self->config->keep_running_in_background = gtk_toggle_button_get_active(self->keep_running_button);
+    self->config->quick_rescan = gtk_toggle_button_get_active(self->quick_rescan_button);
     self->config->sort_size_and_date_descending_first = gtk_toggle_button_get_active(self->size_date_descending_button);
     self->config->folder_sort_mode = fsearch_folder_sort_mode_sanitize(
         gtk_combo_box_get_active(self->folder_sort_mode_combo));
@@ -284,6 +286,7 @@ fsearch_preferences_dialog_constructed(GObject *object) {
 
     gtk_toggle_button_set_active(self->keep_running_button, self->config_old->keep_running_in_background);
     gtk_toggle_button_set_active(self->autostart_button, fsearch_autostart_is_enabled());
+    gtk_toggle_button_set_active(self->quick_rescan_button, self->config_old->quick_rescan);
     gtk_toggle_button_set_active(self->size_date_descending_button,
                                  self->config_old->sort_size_and_date_descending_first);
     gtk_combo_box_set_active(self->folder_sort_mode_combo, self->config_old->folder_sort_mode);
@@ -336,6 +339,7 @@ fsearch_preferences_dialog_class_init(FsearchPreferencesDialogClass *klass) {
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, show_indexing_status_button);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, keep_running_button);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, autostart_button);
+    gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, quick_rescan_button);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, size_date_descending_button);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, folder_sort_mode_combo);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, auto_search_in_path_button);

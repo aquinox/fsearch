@@ -70,6 +70,9 @@ struct FsearchDatabaseIndexStore {
     bool is_sorted;
     bool running;
 
+    // Quick rescan: the store this one replaces. Folders that haven't changed get taken from it.
+    FsearchDatabaseIndexStore *previous_store;
+
     GMutex mutex;
 
     volatile gint ref_count;
@@ -577,6 +580,8 @@ static void
 index_store_free(FsearchDatabaseIndexStore *store) {
     g_return_if_fail(store);
 
+    g_clear_pointer(&store->previous_store, fsearch_database_index_store_unref);
+
     if (store->worker_index_root_reappear_poll_source) {
         g_source_destroy(store->worker_index_root_reappear_poll_source);
         g_clear_pointer(&store->worker_index_root_reappear_poll_source, g_source_unref);
@@ -798,15 +803,48 @@ fsearch_database_index_store_unref(FsearchDatabaseIndexStore *store) {
 typedef struct {
     dev_t disk_id;
     GPtrArray *indices; // borrowed
+    FsearchDatabaseIndexStore *store;
     GCancellable *cancellable;
     GThread *thread;
 } IndexScanGroup;
+
+// Quick rescan: what `previous` holds for the folder of `index`, if it was scanned with the same settings
+static FsearchScanSnapshot *
+index_store_create_scan_snapshot_from(FsearchDatabaseIndexStore *previous,
+                                      FsearchDatabaseIndexStore *store,
+                                      FsearchDatabaseIndex *index) {
+    g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&previous->mutex);
+    g_assert_nonnull(locker);
+
+    if (previous->flags != store->flags
+        || !fsearch_database_exclude_manager_equal(previous->exclude_manager, store->exclude_manager)) {
+        return NULL;
+    }
+    g_autoptr(FsearchDatabaseInclude) include = fsearch_database_index_get_include(index);
+    for (guint i = 0; i < previous->indices->len; ++i) {
+        FsearchDatabaseIndex *previous_index = g_ptr_array_index(previous->indices, i);
+        g_autoptr(FsearchDatabaseInclude) previous_include = fsearch_database_index_get_include(previous_index);
+        if (g_strcmp0(fsearch_database_include_get_path(previous_include), fsearch_database_include_get_path(include)) == 0
+            && fsearch_database_include_get_one_file_system(previous_include)
+                   == fsearch_database_include_get_one_file_system(include)) {
+            return fsearch_database_index_create_scan_snapshot_locked(previous_index);
+        }
+    }
+    return NULL;
+}
 
 static gpointer
 index_scan_group_thread(gpointer data) {
     IndexScanGroup *group = data;
     for (guint i = 0; i < group->indices->len; ++i) {
-        fsearch_database_index_scan(g_ptr_array_index(group->indices, i), group->cancellable);
+        FsearchDatabaseIndex *index = g_ptr_array_index(group->indices, i);
+        // Taken right before the scan, so only one snapshot per disk exists at a time
+        if (group->store->previous_store && !g_cancellable_is_cancelled(group->cancellable)) {
+            fsearch_database_index_set_scan_snapshot(
+                index,
+                index_store_create_scan_snapshot_from(group->store->previous_store, group->store, index));
+        }
+        fsearch_database_index_scan(index, group->cancellable);
     }
     return NULL;
 }
@@ -815,7 +853,7 @@ index_scan_group_thread(gpointer data) {
 // (e.g. several external drives) at the same time, so a full scan takes about as long as the slowest disk
 // instead of all disks added up.
 static void
-scan_indices_by_disk(GPtrArray *indices, GCancellable *cancellable) {
+scan_indices_by_disk(FsearchDatabaseIndexStore *store, GPtrArray *indices, GCancellable *cancellable) {
     g_autoptr(GHashTable) groups_by_disk = g_hash_table_new(g_int64_hash, g_int64_equal);
     g_autoptr(GPtrArray) groups = g_ptr_array_new();
     G_STATIC_ASSERT(sizeof(dev_t) == sizeof(gint64));
@@ -832,6 +870,7 @@ scan_indices_by_disk(GPtrArray *indices, GCancellable *cancellable) {
             group = g_new0(IndexScanGroup, 1);
             group->disk_id = disk_id;
             group->indices = g_ptr_array_new();
+            group->store = store;
             group->cancellable = cancellable;
             g_hash_table_insert(groups_by_disk, &group->disk_id, group);
             g_ptr_array_add(groups, group);
@@ -884,7 +923,9 @@ fsearch_database_index_store_start(FsearchDatabaseIndexStore *store, GCancellabl
                                                                            store);
         g_ptr_array_add(indices, g_steal_pointer(&index));
     }
-    scan_indices_by_disk(indices, cancellable);
+    scan_indices_by_disk(store, indices, cancellable);
+    // Done with it, let it go once it gets replaced
+    g_clear_pointer(&store->previous_store, fsearch_database_index_store_unref);
     if (g_cancellable_is_cancelled(cancellable)) {
         return;
     }
@@ -991,7 +1032,7 @@ fsearch_database_index_store_start_monitoring(FsearchDatabaseIndexStore *store) 
 }
 
 FsearchDatabaseIndex *
-fsearch_database_index_store_create_index_for_rescan(FsearchDatabaseIndexStore *store, const char *path) {
+fsearch_database_index_store_create_index_for_rescan(FsearchDatabaseIndexStore *store, const char *path, bool quick) {
     g_return_val_if_fail(store, NULL);
 
     g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&store->mutex);
@@ -1016,7 +1057,21 @@ fsearch_database_index_store_create_index_for_rescan(FsearchDatabaseIndexStore *
     g_autoptr(FsearchDatabaseExcludeManager) exclude_manager = fsearch_database_index_get_exclude_manager(old_index);
     const FsearchDatabaseIndexPropertyFlags flags = fsearch_database_index_get_flags(old_index);
 
-    return fsearch_database_index_new(include, exclude_manager, flags, store->monitor.ctx, store);
+    FsearchDatabaseIndex *new_index = fsearch_database_index_new(include, exclude_manager, flags, store->monitor.ctx, store);
+    if (new_index && quick) {
+        fsearch_database_index_set_scan_snapshot(new_index, fsearch_database_index_create_scan_snapshot_locked(old_index));
+    }
+    return new_index;
+}
+
+void
+fsearch_database_index_store_set_previous_store(FsearchDatabaseIndexStore *store, FsearchDatabaseIndexStore *previous) {
+    g_return_if_fail(store);
+    if (previous == store) {
+        return;
+    }
+    g_clear_pointer(&store->previous_store, fsearch_database_index_store_unref);
+    store->previous_store = previous ? fsearch_database_index_store_ref(previous) : NULL;
 }
 
 bool

@@ -100,6 +100,13 @@ fsearch_database_work_new_save(void);
 FsearchDatabaseWorkKind
 fsearch_database_work_get_kind(FsearchDatabaseWork *work);
 
+// Rescans only: a quick rescan reads only the folders that changed since the previous scan
+void
+fsearch_database_work_set_quick(FsearchDatabaseWork *work, bool quick);
+
+bool
+fsearch_database_work_get_quick(FsearchDatabaseWork *work);
+
 GCancellable *
 fsearch_database_work_get_cancellable(FsearchDatabaseWork *work);
 

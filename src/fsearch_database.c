@@ -533,10 +533,25 @@ database_save(FsearchDatabase *self, gboolean notify) {
     }
 }
 
+// Whether automatic rescans (after launch, on schedule, when a folder comes back) only read the folders that
+// changed. "Update database" always reads everything.
+static volatile gint quick_rescans_enabled = 1;
+
+void
+fsearch_database_set_quick_rescans_enabled(bool enabled) {
+    g_atomic_int_set(&quick_rescans_enabled, enabled ? 1 : 0);
+}
+
+bool
+fsearch_database_get_quick_rescans_enabled(void) {
+    return g_atomic_int_get(&quick_rescans_enabled) != 0;
+}
+
 static void
 on_index_scan_requested(const char *path, gpointer user_data) {
     FsearchDatabase *self = FSEARCH_DATABASE(user_data);
     g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_rescan_index(path);
+    fsearch_database_work_set_quick(work, fsearch_database_get_quick_rescans_enabled());
     fsearch_database_queue_work(self, work);
 }
 
@@ -544,6 +559,7 @@ static void
 on_full_scan_requested(gpointer user_data) {
     FsearchDatabase *self = FSEARCH_DATABASE(user_data);
     g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_rescan();
+    fsearch_database_work_set_quick(work, fsearch_database_get_quick_rescans_enabled());
     fsearch_database_queue_work(self, work);
 }
 
@@ -730,6 +746,12 @@ database_rescan(FsearchDatabase *self, FsearchDatabaseWork *work) {
                                                                                   self);
     g_return_if_fail(store);
 
+    // Quick rescan: reuse what the current store holds for folders that haven't changed. Only folders scanned with
+    // the same settings get reused, so this also works while a scan with other settings is pending.
+    if (fsearch_database_work_get_quick(work) && self->store && fsearch_database_index_store_is_running(self->store)) {
+        fsearch_database_index_store_set_previous_store(store, self->store);
+    }
+
     g_clear_pointer(&self->pending_store, fsearch_database_index_store_unref);
     self->pending_store = fsearch_database_index_store_ref(store);
 
@@ -757,7 +779,8 @@ database_rescan_index(FsearchDatabase *self, FsearchDatabaseWork *work) {
 
     const char *path = fsearch_database_work_rescan_index_get_path(work);
 
-    g_autoptr(FsearchDatabaseIndex) new_index = fsearch_database_index_store_create_index_for_rescan(self->store, path);
+    g_autoptr(FsearchDatabaseIndex) new_index =
+        fsearch_database_index_store_create_index_for_rescan(self->store, path, fsearch_database_work_get_quick(work));
 
     if (!new_index) {
         g_warning("[db] rescan_index: failed to create index for rescan: %s", path);
@@ -861,6 +884,12 @@ database_scan(FsearchDatabase *self, FsearchDatabaseWork *work) {
                                                                                   self);
     g_return_if_fail(store);
 
+    // New settings: folders that are still in the configuration with the same scan settings (path, one file
+    // system, excludes) don't need to be read again where nothing changed
+    if (fsearch_database_get_quick_rescans_enabled() && self->store && fsearch_database_index_store_is_running(self->store)) {
+        fsearch_database_index_store_set_previous_store(store, self->store);
+    }
+
     g_clear_pointer(&self->pending_store, fsearch_database_index_store_unref);
     self->pending_store = fsearch_database_index_store_ref(store);
 
@@ -893,13 +922,25 @@ database_load(FsearchDatabase *self) {
         exclude_manager = fsearch_database_exclude_manager_new_with_defaults();
     }
 
-    const bool res = fsearch_database_file_load(file_path,
-                                                NULL,
-                                                &store,
-                                                include_manager,
-                                                exclude_manager,
-                                                index_store_event_cb,
-                                                self);
+    bool res = fsearch_database_file_load(file_path,
+                                          NULL,
+                                          &store,
+                                          include_manager,
+                                          exclude_manager,
+                                          index_store_event_cb,
+                                          self);
+
+    bool settings_differ = false;
+    if (!res && fsearch_database_get_quick_rescans_enabled()) {
+        // Saved with other settings (changed while FSearch wasn't running, or it was stopped before it could save):
+        // load it anyway, so searching works right away. The application notices the difference and scans with the
+        // current settings, and that scan takes over the folders that are still valid instead of reading them again.
+        res = fsearch_database_file_load(file_path, NULL, &store, NULL, NULL, index_store_event_cb, self);
+        settings_differ = res;
+        if (settings_differ) {
+            g_debug("[db_load] loaded a database saved with other settings");
+        }
+    }
 
     if (!res) {
         // On a failed load we use the default flags
@@ -917,9 +958,10 @@ database_load(FsearchDatabase *self) {
         if (!res) {
             fsearch_database_rescan_manager_request_full_scan(self->rescan_manager);
         }
-        else {
+        else if (!settings_differ) {
             fsearch_database_rescan_manager_trigger_startup_scans(self->rescan_manager);
         }
+        // else: the application scans with the current settings once it gets the load-finished signal
     }
 
     signal_emit(self,

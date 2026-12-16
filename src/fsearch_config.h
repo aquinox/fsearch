@@ -80,6 +80,8 @@ struct _FsearchConfig {
     bool show_indexing_status;
     // Keep the application (and its database monitoring) alive when the last window gets closed
     bool keep_running_in_background;
+    // Automatic rescans (after launch, on schedule) only read the folders that changed since the previous scan
+    bool quick_rescan;
     // Where folders end up relative to files in the result list
     FsearchFolderSortMode folder_sort_mode;
     // First click on a column header sorts size and date descending (largest/newest first)

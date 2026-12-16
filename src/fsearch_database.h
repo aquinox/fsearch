@@ -56,4 +56,11 @@ fsearch_database_new(GFile *file,
                      FsearchDatabaseIncludeManager *include_manager,
                      FsearchDatabaseExcludeManager *exclude_manager);
 
+// Automatic rescans (after launch, on schedule, when a folder comes back) only read folders that changed
+void
+fsearch_database_set_quick_rescans_enabled(bool enabled);
+
+bool
+fsearch_database_get_quick_rescans_enabled(void);
+
 G_END_DECLS

@@ -53,6 +53,9 @@ struct _FsearchDatabaseIndex {
 
     bool needs_root_reappear_poll;
 
+    // Set for a quick rescan, used and freed by the next scan
+    FsearchScanSnapshot *scan_snapshot;
+
     volatile gint monitor;
     volatile gint initialized;
 
@@ -638,6 +641,7 @@ process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
                             1,
                             NULL,
                             NULL,
+                            NULL,
                             NULL)) {
             g_clear_pointer(&folders, darray_unref);
             g_clear_pointer(&files, darray_unref);
@@ -952,6 +956,7 @@ index_free(FsearchDatabaseIndex *self) {
     g_clear_object(&self->exclude_manager);
 
     g_clear_pointer(&self->event_queue, g_async_queue_unref);
+    g_clear_pointer(&self->scan_snapshot, fsearch_scan_snapshot_free);
 
     // After the monitors: they still reference pending folders
     clear_pending_entries(self);
@@ -1132,6 +1137,7 @@ fsearch_database_index_scan(FsearchDatabaseIndex *self, GCancellable *cancellabl
     self->needs_root_reappear_poll = false;
 
     g_autoptr(GTimer) scan_timer = g_timer_new();
+    g_autoptr(FsearchScanSnapshot) snapshot = g_steal_pointer(&self->scan_snapshot);
 
     const char *root_path = fsearch_database_include_get_path(self->include);
     const bool one_file_system = fsearch_database_include_get_one_file_system(self->include);
@@ -1143,7 +1149,8 @@ fsearch_database_index_scan(FsearchDatabaseIndex *self, GCancellable *cancellabl
     const bool single_device = one_file_system || !fsearch_disk_utils_path_has_mounts_below(root_path);
     const bool sequential = !have_disk_info || (disk_info.rotational && single_device);
     const uint32_t num_threads = sequential ? 1 : fsearch_disk_utils_get_num_scan_threads();
-    g_debug("[index] scanning %s with %u thread(s) (%s disk%s)",
+    g_debug("[index] %s %s with %u thread(s) (%s disk%s)",
+            snapshot ? "quick rescan of" : "scanning",
             root_path,
             num_threads,
             disk_info.known ? (disk_info.rotational ? "spinning" : "solid state") : "unknown",
@@ -1158,6 +1165,7 @@ fsearch_database_index_scan(FsearchDatabaseIndex *self, GCancellable *cancellabl
                         self->inotify_monitor,
                         one_file_system,
                         num_threads,
+                        snapshot,
                         cancellable,
                         scan_status_cb,
                         self)) {
@@ -1189,6 +1197,50 @@ fsearch_database_index_scan(FsearchDatabaseIndex *self, GCancellable *cancellabl
     g_atomic_int_set(&self->initialized, 1);
 
     return true;
+}
+
+// Folders that changed (ctime) up to this long before the previous scan started get read again by a quick rescan.
+// Covers a clock that was off at that time, like one that runs on local time after booting Windows.
+#define QUICK_RESCAN_TIME_MARGIN_SEC (3 * 60 * 60)
+
+FsearchScanSnapshot *
+fsearch_database_index_create_scan_snapshot_locked(FsearchDatabaseIndex *self) {
+    g_return_val_if_fail(self, NULL);
+
+    if (!g_atomic_int_get(&self->initialized)) {
+        return NULL;
+    }
+    // Saved with the database. It's when the previous scan ended, so its duration gets subtracted.
+    const int64_t last_scan_time = fsearch_database_include_get_last_scan_time(self->include);
+    if (last_scan_time <= 0) {
+        return NULL;
+    }
+    const int64_t last_scan_duration_sec = (fsearch_database_include_get_last_scan_duration(self->include) + 999) / 1000;
+    int64_t margin_sec = QUICK_RESCAN_TIME_MARGIN_SEC;
+    // For tests, which can't wait hours for their folders to age
+    const char *margin_override = g_getenv("FSEARCH_QUICK_RESCAN_TIME_MARGIN_SEC");
+    if (margin_override) {
+        margin_sec = g_ascii_strtoll(margin_override, NULL, 10);
+    }
+    const int64_t reference_time = last_scan_time - last_scan_duration_sec - margin_sec;
+
+    g_autoptr(DynamicArray) folders = fsearch_database_index_get_folders(self);
+    if (!folders || darray_get_num_items(folders) == 0) {
+        return NULL;
+    }
+    // The first folder must be the root of the index
+    if (db_entry_get_parent(darray_get_item(folders, 0)) != NULL) {
+        return NULL;
+    }
+    g_autoptr(DynamicArray) files = fsearch_database_index_get_files(self);
+    return fsearch_scan_snapshot_new(folders, files, reference_time);
+}
+
+void
+fsearch_database_index_set_scan_snapshot(FsearchDatabaseIndex *self, FsearchScanSnapshot *snapshot) {
+    g_return_if_fail(self);
+    g_clear_pointer(&self->scan_snapshot, fsearch_scan_snapshot_free);
+    self->scan_snapshot = snapshot;
 }
 
 void

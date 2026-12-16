@@ -18,6 +18,9 @@
 struct FsearchDatabaseWork {
     FsearchDatabaseWorkKind kind;
 
+    // FSEARCH_DATABASE_WORK_RESCAN and FSEARCH_DATABASE_WORK_RESCAN_INDEX: only read folders that changed
+    bool quick;
+
     union {
         // FSEARCH_DATABASE_WORK_SCAN
         struct {
@@ -297,6 +300,18 @@ FsearchDatabaseWorkKind
 fsearch_database_work_get_kind(FsearchDatabaseWork *work) {
     g_return_val_if_fail(work, NUM_FSEARCH_DATABASE_WORK_KINDS);
     return work->kind;
+}
+
+void
+fsearch_database_work_set_quick(FsearchDatabaseWork *work, bool quick) {
+    g_return_if_fail(work);
+    work->quick = quick;
+}
+
+bool
+fsearch_database_work_get_quick(FsearchDatabaseWork *work) {
+    g_return_val_if_fail(work, false);
+    return work->quick;
 }
 
 GCancellable *

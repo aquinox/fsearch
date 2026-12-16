@@ -4,6 +4,7 @@
 #include "fsearch_database_exclude_manager.h"
 #include "fsearch_database_include.h"
 #include "fsearch_database_index_properties.h"
+#include "fsearch_database_scan.h"
 
 #include <gio/gio.h>
 #include <glib-object.h>
@@ -64,6 +65,15 @@ fsearch_database_index_wants_root_reappear_poll(FsearchDatabaseIndex *self);
 
 bool
 fsearch_database_index_scan(FsearchDatabaseIndex *self, GCancellable *cancellable);
+
+// What the index currently holds, for a quick rescan of the same folder by another index. The index store
+// must be locked. Returns NULL if there's nothing to reuse (e.g. the index was never scanned).
+FsearchScanSnapshot *
+fsearch_database_index_create_scan_snapshot_locked(FsearchDatabaseIndex *self);
+
+// Makes the next fsearch_database_index_scan() a quick rescan based on `snapshot`. Takes ownership.
+void
+fsearch_database_index_set_scan_snapshot(FsearchDatabaseIndex *self, FsearchScanSnapshot *snapshot);
 
 void
 fsearch_database_index_start_monitoring(FsearchDatabaseIndex *self, bool start);

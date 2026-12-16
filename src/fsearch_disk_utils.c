@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/sysmacros.h>
 
 static bool
@@ -196,4 +197,100 @@ fsearch_disk_utils_path_has_mounts_below(const char *path) {
         }
     }
     return false;
+}
+
+// For FUSE: whether the file system with device id `dev` is NTFS mounted through ntfs-3g ("fuseblk"). Other FUSE
+// file systems (sshfs, exFAT through exfat-fuse, ...) can't be relied on.
+static bool
+fuse_file_system_is_ntfs(dev_t dev) {
+    g_autofree char *contents = NULL;
+    if (!g_file_get_contents("/proc/self/mountinfo", &contents, NULL, NULL)) {
+        return false;
+    }
+    g_auto(GStrv) lines = g_strsplit(contents, "\n", -1);
+    for (guint i = 0; lines[i]; ++i) {
+        unsigned int maj = 0;
+        unsigned int min = 0;
+        if (sscanf(lines[i], "%*u %*u %u:%u", &maj, &min) != 2 || makedev(maj, min) != dev) {
+            continue;
+        }
+        const char *separator = strstr(lines[i], " - ");
+        char fstype[256] = "";
+        char source[4096] = "";
+        if (!separator || sscanf(separator + 3, "%255s %4095s", fstype, source) != 2) {
+            return false;
+        }
+        if (strcmp(fstype, "fuseblk") != 0 || !g_str_has_prefix(source, "/dev/")) {
+            return false;
+        }
+        struct stat st;
+        if (stat(source, &st) != 0 || !S_ISBLK(st.st_mode)) {
+            return false;
+        }
+        // fuseblk is also used by exfat-fuse, so ask udev what's on the device
+        g_autofree char *udev_path = g_strdup_printf("/run/udev/data/b%u:%u", major(st.st_rdev), minor(st.st_rdev));
+        g_autofree char *udev_data = NULL;
+        if (!g_file_get_contents(udev_path, &udev_data, NULL, NULL)) {
+            return false;
+        }
+        g_auto(GStrv) udev_lines = g_strsplit(udev_data, "\n", -1);
+        for (guint j = 0; udev_lines[j]; ++j) {
+            if (strcmp(udev_lines[j], "E:ID_FS_TYPE=ntfs") == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+    return false;
+}
+
+bool
+fsearch_disk_utils_folder_times_reliable(int fd, dev_t dev) {
+    const char *assume = g_getenv("FSEARCH_SCAN_ASSUME_UNRELIABLE_FOLDER_TIMES");
+    if (assume && g_strcmp0(assume, "1") == 0) {
+        return false;
+    }
+
+    struct statfs sfs;
+    if (fstatfs(fd, &sfs) != 0) {
+        return false;
+    }
+    switch ((unsigned long)sfs.f_type) {
+    case 0xEF53UL:     // ext2, ext3, ext4
+    case 0x58465342UL: // XFS
+    case 0x9123683EUL: // btrfs
+    case 0xF2F52010UL: // F2FS
+    case 0x7366746EUL: // NTFS (ntfs3)
+    case 0x5346544EUL: // NTFS (old kernel driver)
+    case 0x2FC12FC1UL: // ZFS
+    case 0xCA451A4EUL: // bcachefs
+    case 0x3153464AUL: // JFS
+    case 0x3434UL:     // NILFS
+    case 0x52654973UL: // ReiserFS
+    case 0x01021994UL: // tmpfs
+        return true;
+    case 0x65735546UL: // FUSE
+        return fuse_file_system_is_ntfs(dev);
+    default:
+        return false;
+    }
+}
+
+bool
+fsearch_disk_utils_folder_link_count_reliable(int fd) {
+    struct statfs sfs;
+    if (fstatfs(fd, &sfs) != 0) {
+        return false;
+    }
+    switch ((unsigned long)sfs.f_type) {
+    case 0xEF53UL:     // ext2, ext3, ext4
+    case 0x58465342UL: // XFS
+    case 0xF2F52010UL: // F2FS
+    case 0x3153464AUL: // JFS
+    case 0x52654973UL: // ReiserFS
+    case 0x01021994UL: // tmpfs
+        return true;
+    default:
+        return false;
+    }
 }
