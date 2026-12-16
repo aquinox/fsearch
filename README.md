@@ -39,6 +39,10 @@ What's different from upstream:
   This mounts all of them at once (external drives and memory cards, not internal disks). With *Mount all external
   drives when FSearch starts* (Preferences > Interface) it happens automatically, before the database is updated.
   Drives that get mounted or unmounted while FSearch runs trigger a quick rescan of the folders they belong to.
+- **Everything's search syntax:** `*.jpg date:2025` (pictures of 2025, in any order), `date:mrt2025`,
+  `date:15-3-2025`, `date:>2024`, `jpg|png`, `size:gigantic`, `size:>1.5gb`, `startwith:IMG`, `endwith:.mov`,
+  `wfn:`, `infolder:`, `zip:`, `exe:`, `pic:`, `video:`, `folder:`. Field names work in any case. Dutch works too:
+  `datum:vorigjaar`, `map:`, `foto:`, `date:vandaag`, `date:afgelopen2weken`.
 - **Dutch translation** for everything this build adds.
 - **Drag and drop:** drag selected results from the Name column into other applications. Drags in the other
   columns still select with a rubber band.

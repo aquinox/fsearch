@@ -1,3 +1,13 @@
+fsearch (1:0.3+aquinox5) noble; urgency=medium
+
+  * Search understands Everything's syntax: date: (like dm:), *.jpg
+    date:2025 in any order and case, date:>2024 meaning after 2024, dates
+    like 15-3-2025 and mrt2025, a|b as OR, startwith:, endwith:, wfn:,
+    infolder:, zip:, exe:, Everything's size names and decimal sizes.
+  * Dutch words in searches: datum:, map:, foto:, vandaag, vorigjaar, ...
+
+ -- aquinox <20802581+aquinox@users.noreply.github.com>  Wed, 16 Dec 2026 21:00:00 +0100
+
 fsearch (1:0.3+aquinox4) noble; urgency=medium
 
   * Mount All Drives (File menu and header menu): mounts all external drives
