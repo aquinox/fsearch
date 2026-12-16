@@ -27,6 +27,11 @@
 #include "fsearch_filter_manager.h"
 #include "fsearch_folder_sort_mode.h"
 
+typedef enum {
+    FSEARCH_VIEW_MODE_LIST = 0,
+    FSEARCH_VIEW_MODE_THUMBNAILS = 1,
+} FsearchViewMode;
+
 typedef struct _FsearchConfig FsearchConfig;
 
 typedef enum FsearchConfigActionAfterOpen {
@@ -86,6 +91,12 @@ struct _FsearchConfig {
     bool quick_rescan;
     // Mount external drives (like the desktop does when they get plugged in) before loading the database
     bool mount_drives_on_startup;
+    // Results as a list or as thumbnails (FsearchViewMode), and how big the thumbnails are in pixels
+    int32_t view_mode;
+    int32_t thumbnail_size;
+    // Remove thumbnails that weren't looked at for this many days
+    bool thumbnail_cleanup;
+    int32_t thumbnail_cleanup_days;
     // Where folders end up relative to files in the result list
     FsearchFolderSortMode folder_sort_mode;
     // First click on a column header sorts size and date descending (largest/newest first)

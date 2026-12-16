@@ -2,6 +2,7 @@
 
 #include "fsearch_database.h"
 #include "fsearch_list_view.h"
+#include "fsearch_thumbnail_loader.h"
 
 typedef struct {
     FsearchDatabase *db;
@@ -22,6 +23,11 @@ typedef struct {
     guint view_id;
     FsearchDatabaseIndexProperty sort_order;
     FsearchSortDirection sort_direction;
+
+    // The thumbnail view of the results
+    GtkWidget *grid_view;
+    FsearchThumbnailLoader *thumbnail_loader;
+    GHashTable *grid_icon_cache; // icon, size and scale → cairo_surface_t
 } FsearchResultView;
 
 FsearchResultView *
@@ -56,3 +62,36 @@ fsearch_result_view_draw_row(FsearchResultView *view,
                              gboolean row_focused,
                              gboolean row_hovered,
                              gboolean right_to_left_text);
+
+// Shows the results as thumbnails in `grid_view` (an FsearchGridView) too
+void
+fsearch_result_view_set_grid_view(FsearchResultView *result_view, GtkWidget *grid_view);
+
+void
+fsearch_result_view_draw_grid_item(FsearchResultView *result_view,
+                                   cairo_t *cr,
+                                   GtkWidget *widget,
+                                   PangoLayout *layout,
+                                   GtkStyleContext *context,
+                                   const GdkRectangle *thumbnail_rect,
+                                   const GdkRectangle *label_rect,
+                                   uint32_t idx,
+                                   gboolean hovered);
+
+// Asks for the thumbnails of the items in view (and a few rows below them)
+void
+fsearch_result_view_grid_visible_range(FsearchResultView *result_view,
+                                       uint32_t first_idx,
+                                       uint32_t last_idx,
+                                       uint32_t num_columns);
+
+char *
+fsearch_result_view_grid_query_tooltip(FsearchResultView *result_view, uint32_t idx);
+
+// The thumbnail of a result as it's drawn right now, or NULL
+cairo_surface_t *
+fsearch_result_view_get_thumbnail(FsearchResultView *result_view, uint32_t idx);
+
+// Forgets the thumbnails in memory, e.g. after the thumbnail cache was cleared
+void
+fsearch_result_view_reset_thumbnails(FsearchResultView *result_view);

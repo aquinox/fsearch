@@ -68,6 +68,10 @@ fsearch_application_add_to_search_history(FsearchApplication *self, const char *
 void
 fsearch_application_clear_search_history(FsearchApplication *self);
 
+// The thumbnails on disk were removed: forget the ones in memory too
+void
+fsearch_application_thumbnails_cleared(FsearchApplication *self);
+
 // Whether closing `closing_window` should only hide it, so the application keeps running in the background
 bool
 fsearch_application_should_hide_on_close(FsearchApplication *self, GtkWindow *closing_window);

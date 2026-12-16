@@ -2464,3 +2464,72 @@ msgstr "Recente zoekopdrachten staan uit in de voorkeuren"
 
 msgid "Clear Recent Searches"
 msgstr "Recente zoekopdrachten wissen"
+
+msgid "Show as List (Ctrl+Shift+6)"
+msgstr "Als lijst tonen (Ctrl+Shift+6)"
+
+msgid "Show Thumbnails (Ctrl+Shift+2)"
+msgstr "Miniaturen tonen (Ctrl+Shift+2)"
+
+msgid "Details"
+msgstr "Details"
+
+msgid "Small Thumbnails"
+msgstr "Kleine miniaturen"
+
+msgid "Medium Thumbnails"
+msgstr "Middelgrote miniaturen"
+
+msgid "Large Thumbnails"
+msgstr "Grote miniaturen"
+
+msgid "Extra Large Thumbnails"
+msgstr "Extra grote miniaturen"
+
+msgid "Bigger Thumbnails"
+msgstr "Grotere miniaturen"
+
+msgid "Smaller Thumbnails"
+msgstr "Kleinere miniaturen"
+
+msgid "Sort By"
+msgstr "Sorteren op"
+
+msgid "Ascending"
+msgstr "Oplopend"
+
+msgid "Descending"
+msgstr "Aflopend"
+
+msgid "Remove thumbnails not viewed for"
+msgstr "Miniaturen wissen die"
+
+msgctxt "thumbnails not viewed for N"
+msgid "days"
+msgstr "dagen niet bekeken zijn"
+
+msgid "Clear Thumbnails…"
+msgstr "Miniaturen wissen…"
+
+msgid "Thumbnails:"
+msgstr "Miniaturen:"
+
+msgid "<b>Thumbnails:</b>\n\nShow the results as thumbnails with the button next to the filter, in the View menu, or with Ctrl+Shift+1 to 4 (Ctrl+Shift+6 goes back to the list). Ctrl + mouse wheel or Ctrl+Plus / Ctrl+Minus change their size.\n\nThumbnails are kept in ~/.cache/fsearch/thumbnails, so they show up right away the next time. Thumbnails your file manager already made are used too. Removing thumbnails that weren't viewed for a while keeps that folder from growing; Clear Thumbnails removes all of them. Either way they are simply made again when needed."
+msgstr "<b>Miniaturen:</b>\n\nToon de resultaten als miniaturen met de knop naast het filter, in het menu Beeld, of met Ctrl+Shift+1 t/m 4 (Ctrl+Shift+6 gaat terug naar de lijst). Met Ctrl + muiswiel of Ctrl+Plus / Ctrl+Min maak je ze groter of kleiner.\n\nMiniaturen worden bewaard in ~/.cache/fsearch/thumbnails, zodat ze de volgende keer meteen verschijnen. Miniaturen die je bestandsbeheerder al gemaakt heeft, worden ook gebruikt. Door miniaturen te wissen die een tijd niet bekeken zijn, groeit die map niet onbeperkt; Miniaturen wissen verwijdert ze allemaal. Ze worden in beide gevallen gewoon opnieuw gemaakt als dat nodig is."
+
+msgid "%s in use (%u file)"
+msgid_plural "%s in use (%u files)"
+msgstr[0] "%s in gebruik (%u bestand)"
+msgstr[1] "%s in gebruik (%u bestanden)"
+
+msgid "Clearing…"
+msgstr "Bezig met wissen…"
+
+msgid "Clear all thumbnails?"
+msgstr "Alle miniaturen wissen?"
+
+msgid "They are made again when you look at the pictures and videos again, which takes a moment for each one. Thumbnails of your file manager aren't affected."
+msgstr "Ze worden opnieuw gemaakt als je de foto's en video's weer bekijkt, wat per bestand even duurt. De miniaturen van je bestandsbeheerder blijven staan."
+
+msgid "Clear"
+msgstr "Wissen"

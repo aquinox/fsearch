@@ -1,4 +1,6 @@
 #include "fsearch_preferences_dialog.h"
+#include "fsearch.h"
+#include "fsearch_thumbnail_cache.h"
 
 #include "fsearch_autostart.h"
 #include "fsearch_config.h"
@@ -61,6 +63,11 @@ struct _FsearchPreferencesDialog {
     GtkToggleButton *auto_match_case_button;
     GtkToggleButton *search_as_you_type_button;
     GtkSpinButton *search_history_spin;
+    GtkToggleButton *thumbnail_cleanup_button;
+    GtkSpinButton *thumbnail_cleanup_days_spin;
+    GtkWidget *clear_thumbnails_button;
+    GtkLabel *thumbnail_usage_label;
+    GCancellable *thumbnail_cancellable;
     GtkToggleButton *hide_results_button;
 
     GtkFrame *filter_frame;
@@ -133,6 +140,107 @@ fsearch_preferences_dialog_bind_help(FsearchPreferencesDialog *self, GtkWidget *
     g_signal_connect(control, "focus-out-event", G_CALLBACK(on_help_reset), self);
 }
 
+// region Thumbnails
+
+typedef struct {
+    uint64_t bytes;
+    guint num_files;
+    guint num_removed;
+} ThumbnailCacheInfo;
+
+static void
+thumbnail_cache_thread(GTask *task, gpointer source_object, gpointer task_data, GCancellable *cancellable) {
+    const bool clear = GPOINTER_TO_INT(task_data);
+    g_autofree char *cache_dir = fsearch_thumbnail_cache_get_dir();
+    ThumbnailCacheInfo *info = g_new0(ThumbnailCacheInfo, 1);
+    if (clear) {
+        info->num_removed = fsearch_thumbnail_cache_clear(cache_dir);
+    }
+    info->bytes = fsearch_thumbnail_cache_get_disk_usage(cache_dir, &info->num_files);
+    g_task_return_pointer(task, info, g_free);
+}
+
+static void
+on_thumbnail_cache_info(GObject *source, GAsyncResult *result, gpointer user_data) {
+    g_autofree ThumbnailCacheInfo *info = g_task_propagate_pointer(G_TASK(result), NULL);
+    if (!info) {
+        return;
+    }
+    if (GPOINTER_TO_INT(g_task_get_task_data(G_TASK(result)))) {
+        // the thumbnails in memory are gone too
+        fsearch_application_thumbnails_cleared(FSEARCH_APPLICATION_DEFAULT);
+    }
+    FsearchPreferencesDialog *self = FSEARCH_PREFERENCES_DIALOG(source);
+    if (g_cancellable_is_cancelled(self->thumbnail_cancellable)) {
+        // the dialog was closed meanwhile
+        return;
+    }
+    g_autofree char *size = g_format_size(info->bytes);
+    g_autofree char *text = g_strdup_printf(ngettext("%s in use (%u file)", "%s in use (%u files)", info->num_files),
+                                            size,
+                                            info->num_files);
+    gtk_label_set_text(self->thumbnail_usage_label, text);
+    gtk_widget_set_sensitive(self->clear_thumbnails_button, info->num_files > 0);
+}
+
+static void
+run_thumbnail_cache_task(FsearchPreferencesDialog *self, bool clear) {
+    GTask *task = g_task_new(self, NULL, on_thumbnail_cache_info, NULL);
+    g_task_set_task_data(task, GINT_TO_POINTER(clear), NULL);
+    g_task_run_in_thread(task, thumbnail_cache_thread);
+    g_object_unref(task);
+}
+
+static void
+on_dialog_destroy(GtkWidget *widget, gpointer user_data) {
+    // Its labels are gone now: thumbnail work that finishes later must not touch them
+    FsearchPreferencesDialog *self = FSEARCH_PREFERENCES_DIALOG(widget);
+    if (self->thumbnail_cancellable) {
+        g_cancellable_cancel(self->thumbnail_cancellable);
+    }
+}
+
+static void
+update_thumbnail_usage(FsearchPreferencesDialog *self) {
+    gtk_label_set_text(self->thumbnail_usage_label, "");
+    run_thumbnail_cache_task(self, false);
+}
+
+static void
+on_clear_thumbnails_response(GtkDialog *dialog, int response, gpointer user_data) {
+    FsearchPreferencesDialog *self = user_data;
+    gtk_widget_destroy(GTK_WIDGET(dialog));
+    if (response != GTK_RESPONSE_OK) {
+        return;
+    }
+    gtk_widget_set_sensitive(self->clear_thumbnails_button, FALSE);
+    gtk_label_set_text(self->thumbnail_usage_label, _("Clearing…"));
+    run_thumbnail_cache_task(self, true);
+}
+
+static void
+on_clear_thumbnails_button_clicked(GtkButton *button, gpointer user_data) {
+    FsearchPreferencesDialog *self = FSEARCH_PREFERENCES_DIALOG(user_data);
+    GtkWidget *dialog = gtk_message_dialog_new(GTK_WINDOW(self),
+                                               GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+                                               GTK_MESSAGE_QUESTION,
+                                               GTK_BUTTONS_NONE,
+                                               "%s",
+                                               _("Clear all thumbnails?"));
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog),
+                                             "%s",
+                                             _("They are made again when you look at the pictures and videos again, "
+                                               "which takes a moment for each one. Thumbnails of your file manager "
+                                               "aren't affected."));
+    gtk_dialog_add_buttons(GTK_DIALOG(dialog), _("_Cancel"), GTK_RESPONSE_CANCEL, _("Clear"), GTK_RESPONSE_OK, NULL);
+    GtkWidget *clear_button = gtk_dialog_get_widget_for_response(GTK_DIALOG(dialog), GTK_RESPONSE_OK);
+    gtk_style_context_add_class(gtk_widget_get_style_context(clear_button), GTK_STYLE_CLASS_DESTRUCTIVE_ACTION);
+    g_signal_connect(dialog, "response", G_CALLBACK(on_clear_thumbnails_response), self);
+    gtk_widget_show(dialog);
+}
+
+// endregion
+
 static void
 update_config(FsearchPreferencesDialog *self) {
     self->config->enable_dark_theme = gtk_toggle_button_get_active(self->enable_dark_theme_button);
@@ -157,6 +265,9 @@ update_config(FsearchPreferencesDialog *self) {
     // take a number that was typed but not confirmed yet
     gtk_spin_button_update(self->search_history_spin);
     self->config->search_history_size = gtk_spin_button_get_value_as_int(self->search_history_spin);
+    self->config->thumbnail_cleanup = gtk_toggle_button_get_active(self->thumbnail_cleanup_button);
+    gtk_spin_button_update(self->thumbnail_cleanup_days_spin);
+    self->config->thumbnail_cleanup_days = gtk_spin_button_get_value_as_int(self->thumbnail_cleanup_days_spin);
     self->config->hide_results_on_empty_search = gtk_toggle_button_get_active(self->hide_results_button);
     self->config->show_dialog_failed_opening = gtk_toggle_button_get_active(self->show_dialog_failed_opening);
 
@@ -240,6 +351,7 @@ fsearch_preferences_dialog_dispose(GObject *object) {
 static void
 fsearch_preferences_dialog_finalize(GObject *object) {
     FsearchPreferencesDialog *self = FSEARCH_PREFERENCES_DIALOG(object);
+    g_clear_object(&self->thumbnail_cancellable);
 
     if (self->help_reset_timeout_id) {
         g_source_remove(self->help_reset_timeout_id);
@@ -286,6 +398,16 @@ fsearch_preferences_dialog_constructed(GObject *object) {
     gtk_toggle_button_set_active(self->auto_match_case_button, self->config_old->auto_match_case);
     gtk_toggle_button_set_active(self->search_as_you_type_button, self->config_old->search_as_you_type);
     gtk_spin_button_set_value(self->search_history_spin, self->config_old->search_history_size);
+    gtk_toggle_button_set_active(self->thumbnail_cleanup_button, self->config_old->thumbnail_cleanup);
+    gtk_spin_button_set_value(self->thumbnail_cleanup_days_spin, MAX(1, self->config_old->thumbnail_cleanup_days));
+    g_object_bind_property(self->thumbnail_cleanup_button,
+                           "active",
+                           self->thumbnail_cleanup_days_spin,
+                           "sensitive",
+                           G_BINDING_SYNC_CREATE);
+    self->thumbnail_cancellable = g_cancellable_new();
+    g_signal_connect(self, "destroy", G_CALLBACK(on_dialog_destroy), NULL);
+    update_thumbnail_usage(self);
     gtk_toggle_button_set_active(self->hide_results_button, self->config_old->hide_results_on_empty_search);
     gtk_toggle_button_set_active(self->show_dialog_failed_opening, self->config_old->show_dialog_failed_opening);
 
@@ -355,6 +477,11 @@ fsearch_preferences_dialog_class_init(FsearchPreferencesDialogClass *klass) {
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, auto_match_case_button);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, search_as_you_type_button);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, search_history_spin);
+    gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, thumbnail_cleanup_button);
+    gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, thumbnail_cleanup_days_spin);
+    gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, clear_thumbnails_button);
+    gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, thumbnail_usage_label);
+    gtk_widget_class_bind_template_callback(widget_class, on_clear_thumbnails_button_clicked);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, hide_results_button);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, filter_frame);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, show_dialog_failed_opening);

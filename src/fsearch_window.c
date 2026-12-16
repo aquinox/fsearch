@@ -27,6 +27,7 @@
 #include "fsearch_database_entry.h"
 #include "fsearch_database_info.h"
 #include "fsearch_database_search_info.h"
+#include "fsearch_grid_view.h"
 #include "fsearch_list_view.h"
 #include "fsearch_listview_popup.h"
 #include "fsearch_result_view.h"
@@ -38,6 +39,13 @@
 
 struct _FsearchApplicationWindow {
     GtkApplicationWindow parent_instance;
+
+    // The results as thumbnails
+    GtkWidget *results_stack;
+    GtkWidget *gridview_scrolled_window;
+    GtkWidget *view_mode_button;
+    GtkWidget *view_mode_image;
+    FsearchGridView *grid_view;
 
     // Ctrl+Z / Ctrl+Y in the search field, and when a search counts as used for the history
     FsearchUndoStack *search_undo;
@@ -101,6 +109,9 @@ G_DEFINE_TYPE(FsearchApplicationWindow, fsearch_application_window, GTK_TYPE_APP
 static void
 commit_search_to_history(FsearchApplicationWindow *win, bool extends_previous);
 
+static gboolean
+on_fsearch_window_key_press_event(GtkWidget *widget, GdkEventKey *event, gpointer user_data);
+
 static void
 perform_search(FsearchApplicationWindow *win);
 
@@ -124,6 +135,40 @@ static void
 redraw_listview(FsearchApplicationWindow *self) {
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
     gtk_widget_queue_draw(GTK_WIDGET(self->result_view->list_view));
+    if (self->grid_view) {
+        gtk_widget_queue_draw(GTK_WIDGET(self->grid_view));
+    }
+}
+
+static bool
+showing_thumbnails(FsearchApplicationWindow *self) {
+    return self->results_stack
+        && gtk_stack_get_visible_child(GTK_STACK(self->results_stack)) == self->gridview_scrolled_window;
+}
+
+// Moves the keyboard focus to the results, with the cursor on a result (the first one if there was none)
+static void
+focus_results(FsearchApplicationWindow *self) {
+    if (showing_thumbnails(self)) {
+        const uint32_t num_items = fsearch_grid_view_get_num_items(self->grid_view);
+        gtk_widget_grab_focus(GTK_WIDGET(self->grid_view));
+        if (num_items == 0) {
+            return;
+        }
+        const int cursor = fsearch_grid_view_get_cursor(self->grid_view);
+        const int idx = cursor >= 0 ? cursor : 0;
+        fsearch_grid_view_set_cursor(self->grid_view, idx);
+        const guint win_id = gtk_application_window_get_id(GTK_APPLICATION_WINDOW(self));
+        g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_modify_selection(win_id,
+                                                                                       FSEARCH_SELECTION_TYPE_SELECT,
+                                                                                       idx,
+                                                                                       0);
+        fsearch_database_queue_work(self->db, work);
+        return;
+    }
+    const gint cursor_idx = fsearch_list_view_get_cursor(self->result_view->list_view);
+    gtk_widget_grab_focus(GTK_WIDGET(self->result_view->list_view));
+    fsearch_list_view_set_cursor(self->result_view->list_view, cursor_idx);
 }
 
 static FsearchFilter *
@@ -190,6 +235,9 @@ fsearch_window_listview_set_empty(FsearchApplicationWindow *self) {
                                  0,
                                  self->result_view->sort_order,
                                  self->result_view->sort_direction);
+    if (self->grid_view) {
+        fsearch_grid_view_set_num_items(self->grid_view, 0, TRUE);
+    }
 }
 
 static void
@@ -484,6 +532,9 @@ apply_search_info(FsearchApplicationWindow *win, FsearchDatabaseSearchInfo *info
                                  empty_search ? 0 : num_rows,
                                  win->result_view->sort_order,
                                  win->result_view->sort_direction);
+    }
+    if (win->grid_view) {
+        fsearch_grid_view_set_num_items(win->grid_view, empty_search ? 0 : num_rows, reset_view);
     }
     fsearch_window_actions_update(win);
 
@@ -1193,6 +1244,251 @@ fsearch_application_window_init_listview(FsearchApplicationWindow *win) {
     win->result_view->list_view = list_view;
 }
 
+// region Thumbnail view
+
+static const int thumbnail_sizes[] = {64, 80, 96, 128, 160, 192, 256, 320, 384, 512};
+
+static void
+on_grid_view_draw_item(cairo_t *cr,
+                       GtkWidget *widget,
+                       PangoLayout *layout,
+                       GtkStyleContext *context,
+                       const GdkRectangle *thumbnail_rect,
+                       const GdkRectangle *label_rect,
+                       uint32_t idx,
+                       gboolean hovered,
+                       gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    fsearch_result_view_draw_grid_item(win->result_view,
+                                       cr,
+                                       widget,
+                                       layout,
+                                       context,
+                                       thumbnail_rect,
+                                       label_rect,
+                                       idx,
+                                       hovered);
+}
+
+static void
+on_grid_view_visible_range(uint32_t first_idx, uint32_t last_idx, uint32_t num_columns, gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    fsearch_result_view_grid_visible_range(win->result_view, first_idx, last_idx, num_columns);
+}
+
+static char *
+on_grid_view_query_tooltip(uint32_t idx, gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    return fsearch_result_view_grid_query_tooltip(win->result_view, idx);
+}
+
+static void
+on_grid_view_item_activated(FsearchGridView *view, int idx, gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    commit_search_to_history(win, true);
+    fsearch_window_action_open_row(win, (uint32_t)idx, false);
+}
+
+static void
+on_grid_view_zoom(FsearchGridView *view, int steps, gpointer user_data) {
+    fsearch_application_window_zoom_thumbnails(user_data, steps);
+}
+
+static void
+on_grid_view_drag_begin(GtkWidget *widget, GdkDragContext *context, gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    // The picture that's being dragged, a bit smaller and see-through so the drop target stays visible
+    const int cursor = fsearch_grid_view_get_cursor(win->grid_view);
+    cairo_surface_t *thumbnail = cursor >= 0 ? fsearch_result_view_get_thumbnail(win->result_view, (uint32_t)cursor)
+                                             : NULL;
+    if (!thumbnail) {
+        on_listview_drag_begin(widget, context, user_data);
+        return;
+    }
+    const int width = cairo_image_surface_get_width(thumbnail);
+    const int height = cairo_image_surface_get_height(thumbnail);
+    const double scale = MIN(1.0, 128.0 / MAX(width, height));
+    const int icon_width = MAX(1, (int)(width * scale));
+    const int icon_height = MAX(1, (int)(height * scale));
+    cairo_surface_t *icon = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, icon_width, icon_height);
+    cairo_t *cr = cairo_create(icon);
+    cairo_scale(cr, scale, scale);
+    cairo_set_source_surface(cr, thumbnail, 0, 0);
+    cairo_paint_with_alpha(cr, 0.8);
+    cairo_destroy(cr);
+    cairo_surface_set_device_offset(icon, -icon_width / 2.0, -icon_height / 2.0);
+    gtk_drag_set_icon_surface(context, icon);
+    cairo_surface_destroy(icon);
+}
+
+static int
+clamp_thumbnail_size(int size) {
+    return CLAMP(size, thumbnail_sizes[0], thumbnail_sizes[G_N_ELEMENTS(thumbnail_sizes) - 1]);
+}
+
+static void
+fsearch_application_window_init_grid_view(FsearchApplicationWindow *win) {
+    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    GtkAdjustment *hadj = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(win->gridview_scrolled_window));
+    GtkAdjustment *vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(win->gridview_scrolled_window));
+    FsearchGridView *grid_view = fsearch_grid_view_new(hadj, vadj);
+    gtk_container_add(GTK_CONTAINER(win->gridview_scrolled_window), GTK_WIDGET(grid_view));
+    gtk_widget_show(GTK_WIDGET(grid_view));
+
+    fsearch_grid_view_set_thumbnail_size(grid_view, clamp_thumbnail_size(config->thumbnail_size));
+    fsearch_grid_view_set_draw_item_func(grid_view, on_grid_view_draw_item, win);
+    fsearch_grid_view_set_visible_range_func(grid_view, on_grid_view_visible_range, win);
+    fsearch_grid_view_set_query_tooltip_func(grid_view, on_grid_view_query_tooltip, win);
+    fsearch_grid_view_set_selection_handlers(grid_view,
+                                             on_listview_row_is_selected,
+                                             on_listview_row_select,
+                                             on_listview_row_select_toggle,
+                                             on_listview_row_select_range,
+                                             on_listview_row_unselect_all,
+                                             win);
+    fsearch_grid_view_set_single_click_activate(grid_view, config->single_click_open);
+    gtk_widget_set_has_tooltip(GTK_WIDGET(grid_view), config->enable_list_tooltips);
+
+    g_signal_connect_object(grid_view, "item-popup", G_CALLBACK(on_fsearch_list_view_popup), win, G_CONNECT_AFTER);
+    g_signal_connect_object(grid_view, "item-activated", G_CALLBACK(on_grid_view_item_activated), win, G_CONNECT_AFTER);
+    g_signal_connect_object(grid_view, "zoom", G_CALLBACK(on_grid_view_zoom), win, G_CONNECT_AFTER);
+    g_signal_connect(grid_view, "key-press-event", G_CALLBACK(on_listview_key_press_event), win);
+
+    static const GtkTargetEntry drag_targets[] = {{"text/uri-list", 0, DRAG_TARGET_URI_LIST}};
+    fsearch_grid_view_enable_item_drag(grid_view,
+                                       drag_targets,
+                                       G_N_ELEMENTS(drag_targets),
+                                       GDK_ACTION_COPY | GDK_ACTION_MOVE | GDK_ACTION_LINK | GDK_ACTION_ASK);
+    g_signal_connect(grid_view, "drag-begin", G_CALLBACK(on_grid_view_drag_begin), win);
+    g_signal_connect(grid_view, "drag-data-get", G_CALLBACK(on_listview_drag_data_get), win);
+
+    win->grid_view = grid_view;
+    fsearch_result_view_set_grid_view(win->result_view, GTK_WIDGET(grid_view));
+}
+
+static void
+update_view_mode_button(FsearchApplicationWindow *win) {
+    const bool thumbnails = showing_thumbnails(win);
+    gtk_image_set_from_icon_name(GTK_IMAGE(win->view_mode_image),
+                                 thumbnails ? "view-list-symbolic" : "view-grid-symbolic",
+                                 GTK_ICON_SIZE_BUTTON);
+    gtk_widget_set_tooltip_text(win->view_mode_button,
+                                thumbnails ? _("Show as List (Ctrl+Shift+6)") : _("Show Thumbnails (Ctrl+Shift+2)"));
+}
+
+FsearchViewMode
+fsearch_application_window_get_view_mode(FsearchApplicationWindow *win) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+    return showing_thumbnails(win) ? FSEARCH_VIEW_MODE_THUMBNAILS : FSEARCH_VIEW_MODE_LIST;
+}
+
+int
+fsearch_application_window_get_thumbnail_size(FsearchApplicationWindow *win) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+    return fsearch_grid_view_get_thumbnail_size(win->grid_view);
+}
+
+void
+fsearch_application_window_set_view_mode(FsearchApplicationWindow *win, FsearchViewMode mode, int thumbnail_size) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    if (thumbnail_size > 0) {
+        thumbnail_size = clamp_thumbnail_size(thumbnail_size);
+        fsearch_grid_view_set_thumbnail_size(win->grid_view, thumbnail_size);
+        config->thumbnail_size = thumbnail_size;
+    }
+    config->view_mode = mode;
+
+    const bool to_thumbnails = mode == FSEARCH_VIEW_MODE_THUMBNAILS;
+    if (to_thumbnails != showing_thumbnails(win)) {
+        // Keep the cursor and the keyboard focus
+        GtkWidget *from = to_thumbnails ? GTK_WIDGET(win->result_view->list_view) : GTK_WIDGET(win->grid_view);
+        GtkWidget *to = to_thumbnails ? GTK_WIDGET(win->grid_view) : GTK_WIDGET(win->result_view->list_view);
+        const bool had_focus = gtk_widget_has_focus(from);
+        const int cursor = to_thumbnails ? fsearch_list_view_get_cursor(win->result_view->list_view)
+                                         : fsearch_grid_view_get_cursor(win->grid_view);
+        gtk_stack_set_visible_child(GTK_STACK(win->results_stack),
+                                    to_thumbnails ? win->gridview_scrolled_window : win->listview_scrolled_window);
+        if (cursor >= 0) {
+            if (to_thumbnails) {
+                fsearch_grid_view_set_cursor(win->grid_view, cursor);
+            }
+            else {
+                fsearch_list_view_set_cursor(win->result_view->list_view, cursor);
+            }
+        }
+        if (had_focus) {
+            gtk_widget_grab_focus(to);
+        }
+    }
+    update_view_mode_button(win);
+    fsearch_window_actions_update(win);
+}
+
+void
+fsearch_application_window_zoom_thumbnails(FsearchApplicationWindow *win, int steps) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+    if (!showing_thumbnails(win)) {
+        if (steps > 0) {
+            fsearch_application_window_set_view_mode(win, FSEARCH_VIEW_MODE_THUMBNAILS, -1);
+        }
+        return;
+    }
+    // the step closest to the current size, then up or down from there
+    const int current = fsearch_grid_view_get_thumbnail_size(win->grid_view);
+    guint closest = 0;
+    for (guint i = 1; i < G_N_ELEMENTS(thumbnail_sizes); ++i) {
+        if (ABS(thumbnail_sizes[i] - current) < ABS(thumbnail_sizes[closest] - current)) {
+            closest = i;
+        }
+    }
+    const int target = CLAMP((int)closest + steps, 0, (int)G_N_ELEMENTS(thumbnail_sizes) - 1);
+    fsearch_application_window_set_view_mode(win, FSEARCH_VIEW_MODE_THUMBNAILS, thumbnail_sizes[target]);
+}
+
+void
+fsearch_application_window_toggle_view_mode(FsearchApplicationWindow *win) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+    fsearch_application_window_set_view_mode(win,
+                                             showing_thumbnails(win) ? FSEARCH_VIEW_MODE_LIST
+                                                                     : FSEARCH_VIEW_MODE_THUMBNAILS,
+                                             -1);
+}
+
+GtkWidget *
+fsearch_application_window_get_results_widget(FsearchApplicationWindow *win) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+    return showing_thumbnails(win) ? GTK_WIDGET(win->grid_view) : GTK_WIDGET(win->result_view->list_view);
+}
+
+void
+fsearch_application_window_sort_results(FsearchApplicationWindow *win,
+                                        FsearchDatabaseIndexProperty sort_order,
+                                        FsearchSortDirection sort_direction) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+    on_listview_sort(sort_order, sort_direction, win);
+}
+
+FsearchDatabaseIndexProperty
+fsearch_application_window_get_sort_order(FsearchApplicationWindow *win) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+    return win->result_view->sort_order;
+}
+
+FsearchSortDirection
+fsearch_application_window_get_sort_direction(FsearchApplicationWindow *win) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+    return win->result_view->sort_direction;
+}
+
+void
+fsearch_application_window_reset_thumbnails(FsearchApplicationWindow *win) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+    fsearch_result_view_reset_thumbnails(win->result_view);
+}
+
+// endregion
+
 static void
 on_database_changed(FsearchDatabase *db2, FsearchDatabaseInfo *info, gpointer user_data) {
     FsearchApplicationWindow *win = (FsearchApplicationWindow *)user_data;
@@ -1250,6 +1546,7 @@ fsearch_application_window_init(FsearchApplicationWindow *self) {
     self->result_view = fsearch_result_view_new(id);
 
     self->search_undo = fsearch_undo_stack_new(100);
+    g_signal_connect(self, "key-press-event", G_CALLBACK(on_fsearch_window_key_press_event), NULL);
     g_signal_connect(self->search_entry, "icon-press", G_CALLBACK(on_search_entry_icon_press), self);
 
     self->statusbar = GTK_WIDGET(fsearch_statusbar_new());
@@ -1257,7 +1554,12 @@ fsearch_application_window_init(FsearchApplicationWindow *self) {
 
     fsearch_window_actions_init(self);
     fsearch_application_window_init_listview(self);
+    fsearch_application_window_init_grid_view(self);
     fsearch_application_window_init_overlays(self);
+    {
+        FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+        fsearch_application_window_set_view_mode(self, config->view_mode, config->thumbnail_size);
+    }
 
     FsearchApplication *app = FSEARCH_APPLICATION_DEFAULT;
     self->db = fsearch_application_get_db(app);
@@ -1324,9 +1626,7 @@ on_search_entry_key_press_event(GtkWidget *widget, GdkEvent *event, gpointer use
     }
 
     if (keyval == GDK_KEY_Down) {
-        const gint cursor_idx = fsearch_list_view_get_cursor(win->result_view->list_view);
-        gtk_widget_grab_focus(GTK_WIDGET(win->result_view->list_view));
-        fsearch_list_view_set_cursor(win->result_view->list_view, cursor_idx);
+        focus_results(win);
         return TRUE;
     }
     return FALSE;
@@ -1345,11 +1645,72 @@ on_search_entry_activate(GtkButton *widget, gpointer user_data) {
         fsearch_window_actions_update(win);
         GActionGroup *group = G_ACTION_GROUP(win);
         g_action_group_activate_action(group, "open", NULL);
-        gtk_widget_grab_focus(GTK_WIDGET(win->result_view->list_view));
+        gtk_widget_grab_focus(showing_thumbnails(win) ? GTK_WIDGET(win->grid_view)
+                                                      : GTK_WIDGET(win->result_view->list_view));
     }
     else {
         perform_search(win);
     }
+}
+
+static int
+get_digit_for_keyval(guint keyval) {
+    if (keyval >= GDK_KEY_1 && keyval <= GDK_KEY_9) {
+        return (int)(keyval - GDK_KEY_0);
+    }
+    if (keyval >= GDK_KEY_KP_1 && keyval <= GDK_KEY_KP_9) {
+        return (int)(keyval - GDK_KEY_KP_0);
+    }
+    return 0;
+}
+
+// Ctrl+Shift+1...6 switch between list and thumbnails like in Everything. Handled here and not as accelerators,
+// because with Shift held the number keys produce !, @, # ... and those differ per keyboard layout.
+static gboolean
+on_fsearch_window_key_press_event(GtkWidget *widget, GdkEventKey *event, gpointer user_data) {
+    const GdkModifierType modifiers = event->state & gtk_accelerator_get_default_mod_mask();
+    if (modifiers != (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) {
+        return GDK_EVENT_PROPAGATE;
+    }
+    GdkKeymap *keymap = gdk_keymap_get_for_display(gtk_widget_get_display(widget));
+    guint base_keyval = 0;
+    guint shifted_keyval = 0;
+    gdk_keymap_translate_keyboard_state(keymap, event->hardware_keycode, 0, event->group, &base_keyval, NULL, NULL, NULL);
+    gdk_keymap_translate_keyboard_state(keymap,
+                                        event->hardware_keycode,
+                                        GDK_SHIFT_MASK,
+                                        event->group,
+                                        &shifted_keyval,
+                                        NULL,
+                                        NULL,
+                                        NULL);
+    int digit = get_digit_for_keyval(base_keyval);
+    if (digit == 0) {
+        // e.g. AZERTY, where the digits need Shift
+        digit = get_digit_for_keyval(shifted_keyval);
+    }
+    const char *view = NULL;
+    switch (digit) {
+    case 1:
+        view = "thumbnails-384";
+        break;
+    case 2:
+        view = "thumbnails-256";
+        break;
+    case 3:
+        view = "thumbnails-160";
+        break;
+    case 4:
+        view = "thumbnails-96";
+        break;
+    case 6:
+        view = "list";
+        break;
+    default:
+        return GDK_EVENT_PROPAGATE;
+    }
+    g_action_group_activate_action(G_ACTION_GROUP(widget), "view", g_variant_new_string(view));
+    return GDK_EVENT_STOP;
 }
 
 static gboolean
@@ -1392,6 +1753,10 @@ fsearch_application_window_class_init(FsearchApplicationWindowClass *klass) {
 
     gtk_widget_class_bind_template_callback(widget_class, on_filter_combobox_changed);
     gtk_widget_class_bind_template_callback(widget_class, on_fsearch_window_delete_event);
+    gtk_widget_class_bind_template_child(widget_class, FsearchApplicationWindow, results_stack);
+    gtk_widget_class_bind_template_child(widget_class, FsearchApplicationWindow, gridview_scrolled_window);
+    gtk_widget_class_bind_template_child(widget_class, FsearchApplicationWindow, view_mode_button);
+    gtk_widget_class_bind_template_child(widget_class, FsearchApplicationWindow, view_mode_image);
     gtk_widget_class_bind_template_callback(widget_class, on_search_entry_activate);
     gtk_widget_class_bind_template_callback(widget_class, on_search_entry_changed);
     gtk_widget_class_bind_template_callback(widget_class, on_search_entry_key_press_event);
@@ -1401,12 +1766,15 @@ void
 fsearch_application_window_apply_statusbar_revealer_config(FsearchApplicationWindow *win) {
     FsearchApplication *app = FSEARCH_APPLICATION_DEFAULT;
     FsearchConfig *config = fsearch_application_get_config(app);
-    GtkStyleContext *filter_style = gtk_widget_get_style_context(win->listview_scrolled_window);
-    if (!config->show_statusbar) {
-        gtk_style_context_add_class(filter_style, "results_frame_last");
-    }
-    else {
-        gtk_style_context_remove_class(filter_style, "results_frame_last");
+    GtkWidget *frames[] = {win->listview_scrolled_window, win->gridview_scrolled_window};
+    for (guint i = 0; i < G_N_ELEMENTS(frames); ++i) {
+        GtkStyleContext *frame_style = gtk_widget_get_style_context(frames[i]);
+        if (!config->show_statusbar) {
+            gtk_style_context_add_class(frame_style, "results_frame_last");
+        }
+        else {
+            gtk_style_context_remove_class(frame_style, "results_frame_last");
+        }
     }
     gtk_revealer_set_reveal_child(GTK_REVEALER(win->statusbar), config->show_statusbar);
 
@@ -1683,6 +2051,10 @@ fsearch_application_window_update_listview_config(FsearchApplicationWindow *win)
     fsearch_list_view_set_single_click_activate(win->result_view->list_view, config->single_click_open);
     gtk_widget_set_has_tooltip(GTK_WIDGET(win->result_view->list_view), config->enable_list_tooltips);
     apply_initial_sort_directions(win->result_view->list_view, config);
+    if (win->grid_view) {
+        fsearch_grid_view_set_single_click_activate(win->grid_view, config->single_click_open);
+        gtk_widget_set_has_tooltip(GTK_WIDGET(win->grid_view), config->enable_list_tooltips);
+    }
 
     redraw_listview(win);
 }

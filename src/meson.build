@@ -62,6 +62,7 @@ libfsearch_ui_sources = [
     'fsearch_database_preferences_widget.c',
     'fsearch_filter_editor.c',
     'fsearch_filter_preferences_widget.c',
+    'fsearch_grid_view.c',
     'fsearch_list_view.c',
     'fsearch_listview_popup.c',
     'fsearch_preferences_dialog.c',
@@ -120,10 +121,40 @@ libfsearch_core_dep = declare_dependency(
     dependencies: fsearch_core_deps,
 )
 
+# Thumbnails: needs gdk-pixbuf and cairo, but no GTK, so it can be tested on its own
+libfsearch_thumbnail_sources = [
+    'fsearch_thumbnail_cache.c',
+    'fsearch_thumbnail_loader.c',
+    'fsearch_thumbnail_utils.c',
+]
+
+fsearch_thumbnail_deps = [
+    cc.find_library('m', required: true),
+    dependency('gio-unix-2.0', version: '>= 2.72'),
+    dependency('gdk-pixbuf-2.0', version: '>= 2.32'),
+    dependency('cairo', version: '>= 1.12'),
+]
+
+libfsearch_thumbnail = static_library(
+    'fsearch_thumbnail',
+    libfsearch_thumbnail_sources,
+    dependencies: fsearch_thumbnail_deps,
+    include_directories: fsearch_include_dirs,
+)
+
+libfsearch_thumbnail_dep = declare_dependency(
+    link_with: libfsearch_thumbnail,
+    include_directories: [
+        fsearch_include_dirs,
+        libfsearch_include_dirs
+    ],
+    dependencies: fsearch_thumbnail_deps,
+)
+
 libfsearch = static_library(
     'fsearch',
     libfsearch_ui_sources,
-    dependencies: fsearch_deps + [libfsearch_core_dep],
+    dependencies: fsearch_deps + [libfsearch_core_dep, libfsearch_thumbnail_dep],
     include_directories: fsearch_include_dirs,
 )
 
@@ -133,7 +164,7 @@ libfsearch_dep = declare_dependency(
         fsearch_include_dirs,
         libfsearch_include_dirs
     ],
-    dependencies: fsearch_deps + [libfsearch_core_dep],
+    dependencies: fsearch_deps + [libfsearch_core_dep, libfsearch_thumbnail_dep],
     sources: resources
 )
 

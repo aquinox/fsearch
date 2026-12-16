@@ -6,6 +6,8 @@
 #include "fsearch_config.h"
 #include "fsearch_database_entry_info.h"
 #include "fsearch_file_utils.h"
+#include "fsearch_grid_view.h"
+#include "fsearch_thumbnail_cache.h"
 
 #include <glib/gi18n.h>
 #include <gtk/gtk.h>
@@ -520,12 +522,18 @@ on_item_info_ready(FsearchDatabase *db, guint view_id, guint idx, FsearchDatabas
         // whole cache happens to get reset.
         if (g_hash_table_remove(view->item_info_cache, key)) {
             fsearch_list_view_redraw_row(view->list_view, idx);
+            if (view->grid_view) {
+                fsearch_grid_view_redraw_item(FSEARCH_GRID_VIEW(view->grid_view), idx);
+            }
         }
         return;
     }
     if (!g_hash_table_lookup(view->item_info_cache, key)) {
         g_hash_table_insert(view->item_info_cache, key, fsearch_database_entry_info_ref(info));
         fsearch_list_view_redraw_row(view->list_view, idx);
+        if (view->grid_view) {
+            fsearch_grid_view_redraw_item(FSEARCH_GRID_VIEW(view->grid_view), idx);
+        }
     }
 }
 
@@ -542,8 +550,12 @@ on_icon_theme_changed(GtkIconTheme *icon_theme, gpointer user_data) {
     FsearchResultView *result_view = user_data;
     g_hash_table_remove_all(result_view->pixbuf_cache);
     g_hash_table_remove_all(result_view->icon_cache);
+    g_hash_table_remove_all(result_view->grid_icon_cache);
     if (result_view->list_view) {
         gtk_widget_queue_draw(GTK_WIDGET(result_view->list_view));
+    }
+    if (result_view->grid_view) {
+        gtk_widget_queue_draw(result_view->grid_view);
     }
 }
 
@@ -563,6 +575,10 @@ fsearch_result_view_new(guint view_id) {
     result_view->pixbuf_cache = g_hash_table_new_full(g_icon_hash, (GEqualFunc)g_icon_equal, g_object_unref, g_object_unref);
     result_view->icon_cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
     result_view->icon_loads = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    result_view->grid_icon_cache = g_hash_table_new_full(g_str_hash,
+                                                         g_str_equal,
+                                                         g_free,
+                                                         (GDestroyNotify)cairo_surface_destroy);
 
     result_view->icon_theme_change_handler_id = g_signal_connect(gtk_icon_theme_get_default(),
                                                                  "changed",
@@ -580,6 +596,305 @@ fsearch_result_view_free(FsearchResultView *result_view) {
     g_clear_pointer(&result_view->pixbuf_cache, g_hash_table_unref);
     g_clear_pointer(&result_view->icon_cache, g_hash_table_unref);
     g_clear_pointer(&result_view->icon_loads, g_hash_table_unref);
+    g_clear_pointer(&result_view->grid_icon_cache, g_hash_table_unref);
+    g_clear_pointer(&result_view->thumbnail_loader, fsearch_thumbnail_loader_free);
+    if (result_view->grid_view) {
+        g_object_remove_weak_pointer(G_OBJECT(result_view->grid_view), (gpointer *)&result_view->grid_view);
+        result_view->grid_view = NULL;
+    }
     g_clear_object(&result_view->db);
     g_clear_pointer(&result_view, free);
 }
+
+// region Thumbnail view
+
+static void
+on_thumbnails_ready(gpointer user_data) {
+    FsearchResultView *result_view = user_data;
+    if (result_view->grid_view && gtk_widget_get_mapped(result_view->grid_view)) {
+        gtk_widget_queue_draw(result_view->grid_view);
+    }
+}
+
+void
+fsearch_result_view_set_grid_view(FsearchResultView *result_view, GtkWidget *grid_view) {
+    g_return_if_fail(result_view);
+    g_return_if_fail(FSEARCH_IS_GRID_VIEW(grid_view));
+    result_view->grid_view = grid_view;
+    g_object_add_weak_pointer(G_OBJECT(grid_view), (gpointer *)&result_view->grid_view);
+    if (!result_view->thumbnail_loader) {
+        g_autofree char *cache_dir = fsearch_thumbnail_cache_get_dir();
+        g_autofree char *shared_cache_dir = fsearch_thumbnail_cache_get_shared_dir();
+        result_view->thumbnail_loader = fsearch_thumbnail_loader_new(cache_dir,
+                                                                     shared_cache_dir,
+                                                                     on_thumbnails_ready,
+                                                                     result_view);
+    }
+}
+
+void
+fsearch_result_view_reset_thumbnails(FsearchResultView *result_view) {
+    g_return_if_fail(result_view);
+    if (result_view->thumbnail_loader) {
+        fsearch_thumbnail_loader_clear(result_view->thumbnail_loader);
+    }
+    if (result_view->grid_view) {
+        gtk_widget_queue_draw(result_view->grid_view);
+    }
+}
+
+static cairo_surface_t *
+get_grid_icon_surface(FsearchResultView *result_view, GIcon *icon, int size, int scale) {
+    g_autofree char *icon_name = g_icon_to_string(icon);
+    g_autofree char *key = g_strdup_printf("%s@%d@%d", icon_name ? icon_name : "", size, scale);
+    cairo_surface_t *surface = g_hash_table_lookup(result_view->grid_icon_cache, key);
+    if (surface) {
+        return surface;
+    }
+    g_autoptr(GtkIconInfo) icon_info = gtk_icon_theme_lookup_by_gicon_for_scale(gtk_icon_theme_get_default(),
+                                                                               icon,
+                                                                               size,
+                                                                               scale,
+                                                                               GTK_ICON_LOOKUP_FORCE_SIZE);
+    if (!icon_info) {
+        icon_info = gtk_icon_theme_lookup_icon_for_scale(gtk_icon_theme_get_default(),
+                                                         "text-x-generic",
+                                                         size,
+                                                         scale,
+                                                         GTK_ICON_LOOKUP_FORCE_SIZE);
+    }
+    if (!icon_info) {
+        return NULL;
+    }
+    surface = gtk_icon_info_load_surface(icon_info, NULL, NULL);
+    if (surface) {
+        g_hash_table_insert(result_view->grid_icon_cache, g_steal_pointer(&key), surface);
+    }
+    return surface;
+}
+
+static void
+get_selection_colors(GtkStyleContext *context, GdkRGBA *background, GdkRGBA *foreground) {
+    if (!gtk_style_context_lookup_color(context, "theme_selected_bg_color", background)) {
+        gdk_rgba_parse(background, "#3584e4");
+    }
+    if (!gtk_style_context_lookup_color(context, "theme_selected_fg_color", foreground)) {
+        gdk_rgba_parse(foreground, "#ffffff");
+    }
+}
+
+static void
+add_rounded_rectangle(cairo_t *cr, double x, double y, double width, double height, double radius) {
+    radius = MIN(radius, MIN(width, height) / 2);
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + width - radius, y + radius, radius, -G_PI / 2, 0);
+    cairo_arc(cr, x + width - radius, y + height - radius, radius, 0, G_PI / 2);
+    cairo_arc(cr, x + radius, y + height - radius, radius, G_PI / 2, G_PI);
+    cairo_arc(cr, x + radius, y + radius, radius, G_PI, 3 * G_PI / 2);
+    cairo_close_path(cr);
+}
+
+static bool
+is_folder(FsearchDatabaseEntryInfo *info) {
+    return fsearch_database_entry_info_get_entry_type(info) == DATABASE_ENTRY_TYPE_FOLDER;
+}
+
+static int
+get_thumbnail_pixels(GtkWidget *widget) {
+    return fsearch_grid_view_get_thumbnail_size(FSEARCH_GRID_VIEW(widget)) * gtk_widget_get_scale_factor(widget);
+}
+
+void
+fsearch_result_view_draw_grid_item(FsearchResultView *result_view,
+                                   cairo_t *cr,
+                                   GtkWidget *widget,
+                                   PangoLayout *layout,
+                                   GtkStyleContext *context,
+                                   const GdkRectangle *thumbnail_rect,
+                                   const GdkRectangle *label_rect,
+                                   uint32_t idx,
+                                   gboolean hovered) {
+    FsearchDatabaseEntryInfo *info = NULL;
+    if (!try_get_entry_info(result_view, idx, &info) || !info) {
+        // still loading
+        return;
+    }
+    const bool selected = fsearch_database_entry_info_get_selected(info);
+    const bool folder = is_folder(info);
+    GString *name = fsearch_database_entry_info_get_name(info);
+    GString *path_full = fsearch_database_entry_info_get_path_full(info);
+    const int scale = gtk_widget_get_scale_factor(widget);
+
+    GdkRGBA selected_bg;
+    GdkRGBA selected_fg;
+    get_selection_colors(context, &selected_bg, &selected_fg);
+    GdkRGBA fg;
+    gtk_style_context_get_color(context, gtk_style_context_get_state(context), &fg);
+
+    // Background of the picture: tinted when selected, a hint when the pointer is over it
+    if (selected || hovered) {
+        GdkRGBA tint = selected ? selected_bg : fg;
+        tint.alpha = selected ? 0.3 : 0.07;
+        add_rounded_rectangle(cr,
+                              thumbnail_rect->x - 4,
+                              thumbnail_rect->y - 4,
+                              thumbnail_rect->width + 8,
+                              thumbnail_rect->height + 8,
+                              6);
+        gdk_cairo_set_source_rgba(cr, &tint);
+        cairo_fill(cr);
+    }
+
+    cairo_surface_t *thumbnail = NULL;
+    if (!folder && result_view->thumbnail_loader && path_full) {
+        fsearch_thumbnail_loader_lookup(result_view->thumbnail_loader,
+                                        path_full->str,
+                                        fsearch_database_entry_info_get_mtime(info),
+                                        get_thumbnail_pixels(widget),
+                                        &thumbnail);
+    }
+    if (thumbnail) {
+        const double width = (double)cairo_image_surface_get_width(thumbnail) / scale;
+        const double height = (double)cairo_image_surface_get_height(thumbnail) / scale;
+        const double x = round(thumbnail_rect->x + (thumbnail_rect->width - width) / 2);
+        const double y = round(thumbnail_rect->y + (thumbnail_rect->height - height) / 2);
+        cairo_save(cr);
+        cairo_translate(cr, x, y);
+        cairo_scale(cr, 1.0 / scale, 1.0 / scale);
+        cairo_set_source_surface(cr, thumbnail, 0, 0);
+        cairo_paint(cr);
+        cairo_restore(cr);
+        // a thin frame, so white pictures don't melt into the background
+        GdkRGBA frame = fg;
+        frame.alpha = 0.15;
+        gdk_cairo_set_source_rgba(cr, &frame);
+        cairo_set_line_width(cr, 1);
+        cairo_rectangle(cr, x + 0.5, y + 0.5, width - 1, height - 1);
+        cairo_stroke(cr);
+    }
+    else {
+        // The icon of the file type, until the thumbnail is ready (or for files without one)
+        g_autoptr(GIcon) icon = get_placeholder_icon(name->str, folder);
+        const int icon_size = CLAMP((int)(thumbnail_rect->width * (folder ? 0.75 : 0.55)), 16, 256);
+        cairo_surface_t *icon_surface = get_grid_icon_surface(result_view, icon, icon_size, scale);
+        if (icon_surface) {
+            gtk_render_icon_surface(context,
+                                    cr,
+                                    icon_surface,
+                                    thumbnail_rect->x + (thumbnail_rect->width - icon_size) / 2,
+                                    thumbnail_rect->y + (thumbnail_rect->height - icon_size) / 2);
+        }
+    }
+
+    // The name, on two lines at most
+    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    pango_layout_set_attributes(layout, NULL);
+    pango_layout_set_text(layout, name->str, (int)name->len);
+    if (config->highlight_search_terms) {
+        set_pango_layout_attributes(layout, info, DATABASE_INDEX_PROPERTY_NAME);
+    }
+    // File names are broken anywhere, without the hyphens Pango would add for words
+    PangoAttrList *highlights = pango_layout_get_attributes(layout);
+    g_autoptr(PangoAttrList) attrs = highlights ? pango_attr_list_copy(highlights) : pango_attr_list_new();
+    pango_attr_list_insert(attrs, pango_attr_insert_hyphens_new(FALSE));
+    pango_layout_set_attributes(layout, attrs);
+    pango_layout_set_width(layout, label_rect->width * PANGO_SCALE);
+    pango_layout_set_height(layout, -2);
+    pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+    pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
+
+    gtk_style_context_save(context);
+    if (selected) {
+        PangoRectangle logical;
+        pango_layout_get_pixel_extents(layout, NULL, &logical);
+        add_rounded_rectangle(cr,
+                              label_rect->x + logical.x - 4,
+                              label_rect->y + logical.y - 1,
+                              logical.width + 8,
+                              logical.height + 2,
+                              4);
+        gdk_cairo_set_source_rgba(cr, &selected_bg);
+        cairo_fill(cr);
+        gtk_style_context_set_state(context, gtk_style_context_get_state(context) | GTK_STATE_FLAG_SELECTED);
+    }
+    gtk_render_layout(context, cr, label_rect->x, label_rect->y, layout);
+    gtk_style_context_restore(context);
+}
+
+void
+fsearch_result_view_grid_visible_range(FsearchResultView *result_view,
+                                       uint32_t first_idx,
+                                       uint32_t last_idx,
+                                       uint32_t num_columns) {
+    g_return_if_fail(result_view);
+    if (!result_view->thumbnail_loader || !result_view->grid_view) {
+        return;
+    }
+    const uint32_t num_items = fsearch_grid_view_get_num_items(FSEARCH_GRID_VIEW(result_view->grid_view));
+    if (num_items == 0) {
+        return;
+    }
+    const int pixels = get_thumbnail_pixels(result_view->grid_view);
+    // The items in view first, then two rows further down, so scrolling on finds them ready
+    const uint32_t prefetch_last = MIN(num_items - 1, last_idx + 2 * num_columns);
+    for (uint32_t idx = first_idx; idx <= prefetch_last; ++idx) {
+        FsearchDatabaseEntryInfo *info = NULL;
+        if (!try_get_entry_info(result_view, idx, &info) || !info || is_folder(info)) {
+            continue;
+        }
+        GString *path_full = fsearch_database_entry_info_get_path_full(info);
+        const int64_t mtime = fsearch_database_entry_info_get_mtime(info);
+        if (path_full
+            && fsearch_thumbnail_loader_lookup(result_view->thumbnail_loader, path_full->str, mtime, pixels, NULL)
+                   == FSEARCH_THUMBNAIL_STATE_NOT_READY) {
+            fsearch_thumbnail_loader_request(result_view->thumbnail_loader, path_full->str, mtime, pixels);
+        }
+    }
+    fsearch_thumbnail_loader_commit(result_view->thumbnail_loader);
+}
+
+char *
+fsearch_result_view_grid_query_tooltip(FsearchResultView *result_view, uint32_t idx) {
+    g_return_val_if_fail(result_view, NULL);
+    FsearchDatabaseEntryInfo *info = NULL;
+    if (!try_get_entry_info(result_view, idx, &info) || !info) {
+        return NULL;
+    }
+    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    GString *name = fsearch_database_entry_info_get_name(info);
+    GString *path = fsearch_database_entry_info_get_path(info);
+    const time_t mtime = fsearch_database_entry_info_get_mtime(info);
+    char date[100] = "";
+    strftime(date, sizeof(date), "%Y-%m-%d %H:%M", localtime(&mtime));
+    if (is_folder(info)) {
+        return g_strdup_printf("%s\n%s\n%s", name->str, path->str, date);
+    }
+    g_autofree char *size = fsearch_file_utils_get_size_formatted(fsearch_database_entry_info_get_size(info),
+                                                                  config->show_base_2_units);
+    return g_strdup_printf("%s\n%s\n%s · %s", name->str, path->str, size, date);
+}
+
+cairo_surface_t *
+fsearch_result_view_get_thumbnail(FsearchResultView *result_view, uint32_t idx) {
+    g_return_val_if_fail(result_view, NULL);
+    if (!result_view->thumbnail_loader || !result_view->grid_view) {
+        return NULL;
+    }
+    FsearchDatabaseEntryInfo *info = NULL;
+    if (!try_get_entry_info(result_view, idx, &info) || !info || is_folder(info)) {
+        return NULL;
+    }
+    GString *path_full = fsearch_database_entry_info_get_path_full(info);
+    cairo_surface_t *surface = NULL;
+    if (path_full) {
+        fsearch_thumbnail_loader_lookup(result_view->thumbnail_loader,
+                                        path_full->str,
+                                        fsearch_database_entry_info_get_mtime(info),
+                                        get_thumbnail_pixels(result_view->grid_view),
+                                        &surface);
+    }
+    return surface;
+}
+
+// endregion

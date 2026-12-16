@@ -45,6 +45,42 @@ fsearch_application_window_prepare_shutdown(gpointer self);
 FsearchListView *
 fsearch_application_window_get_listview(FsearchApplicationWindow *self);
 
+// The list or the thumbnails, whichever is shown
+GtkWidget *
+fsearch_application_window_get_results_widget(FsearchApplicationWindow *self);
+
+// `thumbnail_size` <= 0 keeps the current size
+void
+fsearch_application_window_set_view_mode(FsearchApplicationWindow *self, FsearchViewMode mode, int thumbnail_size);
+
+FsearchViewMode
+fsearch_application_window_get_view_mode(FsearchApplicationWindow *self);
+
+int
+fsearch_application_window_get_thumbnail_size(FsearchApplicationWindow *self);
+
+void
+fsearch_application_window_toggle_view_mode(FsearchApplicationWindow *self);
+
+// Bigger (steps > 0) or smaller thumbnails
+void
+fsearch_application_window_zoom_thumbnails(FsearchApplicationWindow *self, int steps);
+
+void
+fsearch_application_window_sort_results(FsearchApplicationWindow *self,
+                                        FsearchDatabaseIndexProperty sort_order,
+                                        FsearchSortDirection sort_direction);
+
+FsearchDatabaseIndexProperty
+fsearch_application_window_get_sort_order(FsearchApplicationWindow *self);
+
+FsearchSortDirection
+fsearch_application_window_get_sort_direction(FsearchApplicationWindow *self);
+
+// Forgets the thumbnails in memory (after the thumbnails on disk were removed)
+void
+fsearch_application_window_reset_thumbnails(FsearchApplicationWindow *self);
+
 void
 fsearch_application_window_update_listview_config(FsearchApplicationWindow *self);
 

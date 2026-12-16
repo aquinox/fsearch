@@ -15,6 +15,7 @@ test_database_search_view = executable('test_database_search_view', 'test_databa
 test_drives = executable('test_drives', 'test_drives.c', dependencies : libfsearch_core_dep)
 test_query_everything = executable('test_query_everything', 'test_query_everything.c', dependencies : libfsearch_core_dep)
 test_search_history = executable('test_search_history', 'test_search_history.c', dependencies : libfsearch_core_dep)
+test_thumbnails = executable('test_thumbnails', 'test_thumbnails.c', dependencies : libfsearch_thumbnail_dep)
 
 test('test_database',
      test_database,
@@ -137,4 +138,12 @@ test('test_search_history',
          'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
          'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
      ],
+)
+test('test_thumbnails',
+     test_thumbnails,
+     env : [
+         'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
+         'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
+     ],
+     timeout : 120,
 )

@@ -28,6 +28,7 @@
 #include "fsearch_database_work.h"
 #include "fsearch_drives.h"
 #include "fsearch_search_history.h"
+#include "fsearch_thumbnail_cache.h"
 #include "fsearch_file_utils.h"
 #include "fsearch_preferences_dialog.h"
 #include "fsearch_preview.h"
@@ -78,6 +79,9 @@ struct _FsearchApplication {
     // Recent searches, shared by all windows
     FsearchSearchHistory *search_history;
 
+    // Removing thumbnails that weren't viewed for a while: shortly after start, then once a day
+    guint thumbnail_cleanup_timeout_id;
+
     FsearchDatabaseState db_state;
 
     uint32_t num_files;
@@ -89,6 +93,9 @@ static const char *fsearch_db_worker_bus_name = "io.github.cboxdoerfer.FSearchDa
 static const char *fsearch_object_path = "/io/github/cboxdoerfer/FSearch";
 
 G_DEFINE_TYPE(FsearchApplication, fsearch_application, GTK_TYPE_APPLICATION)
+
+static gboolean
+on_thumbnail_cleanup_timeout(gpointer user_data);
 
 static char *
 get_search_history_path(void) {
@@ -419,6 +426,7 @@ on_mounts_changed_settled(gpointer user_data) {
     }
     g_clear_pointer(&self->mount_paths, g_hash_table_unref);
     g_clear_pointer(&self->search_history, fsearch_search_history_free);
+    g_clear_handle_id(&self->thumbnail_cleanup_timeout_id, g_source_remove);
     self->mount_paths = g_steal_pointer(&current);
 
     if (changed->len > 0 && self->db) {
@@ -703,6 +711,9 @@ fsearch_application_startup(GApplication *app) {
         queue_database_load(self);
     }
 
+    // a minute after start, so it doesn't compete with loading the database
+    self->thumbnail_cleanup_timeout_id = g_timeout_add_seconds(60, on_thumbnail_cleanup_timeout, self);
+
     self->file_manager_watch_id = g_bus_watch_name(G_BUS_TYPE_SESSION,
                                                    "org.freedesktop.FileManager1",
                                                    G_BUS_NAME_WATCHER_FLAGS_NONE,
@@ -742,6 +753,14 @@ fsearch_application_startup(GApplication *app) {
     set_accel_for_action(app, "app.preferences(uint32 0)", "<control>p");
     set_accel_for_action(app, "win.close_window", "<control>w");
     set_accel_for_action(app, "app.help", "F1");
+    // like Everything
+    set_accel_for_action(app, "win.view::thumbnails-384", "<control><shift>1");
+    set_accel_for_action(app, "win.view::thumbnails-256", "<control><shift>2");
+    set_accel_for_action(app, "win.view::thumbnails-160", "<control><shift>3");
+    set_accel_for_action(app, "win.view::thumbnails-96", "<control><shift>4");
+    set_accel_for_action(app, "win.view::list", "<control><shift>6");
+    set_accels_for_action(app, "win.zoom_in", (const gchar *const[]){"<control>plus", "<control>equal", "<control>KP_Add", NULL});
+    set_accels_for_action(app, "win.zoom_out", (const gchar *const[]){"<control>minus", "<control>KP_Subtract", NULL});
     set_accels_for_escape(app);
 }
 
@@ -1150,6 +1169,44 @@ fsearch_application_add_to_search_history(FsearchApplication *self, const char *
         g_autofree char *path = get_search_history_path();
         fsearch_search_history_save(history, path);
     }
+}
+
+void
+fsearch_application_thumbnails_cleared(FsearchApplication *self) {
+    g_assert(FSEARCH_IS_APPLICATION(self));
+    GList *windows = gtk_application_get_windows(GTK_APPLICATION(self));
+    for (GList *w = windows; w; w = w->next) {
+        if (FSEARCH_IS_APPLICATION_WINDOW(w->data)) {
+            fsearch_application_window_reset_thumbnails(w->data);
+        }
+    }
+}
+
+static void
+thumbnail_cleanup_thread(GTask *task, gpointer source_object, gpointer task_data, GCancellable *cancellable) {
+    const int64_t max_age = GPOINTER_TO_INT(task_data) * (int64_t)24 * 60 * 60;
+    g_autofree char *cache_dir = fsearch_thumbnail_cache_get_dir();
+    const guint num_removed = fsearch_thumbnail_cache_remove_unused(cache_dir,
+                                                                    max_age,
+                                                                    g_get_real_time() / G_USEC_PER_SEC);
+    g_debug("[thumbnails] removed %u thumbnails that weren't viewed for %" G_GINT64_FORMAT " days",
+            num_removed,
+            max_age / (24 * 60 * 60));
+    g_task_return_boolean(task, TRUE);
+}
+
+static gboolean
+on_thumbnail_cleanup_timeout(gpointer user_data) {
+    FsearchApplication *self = user_data;
+    if (self->config && self->config->thumbnail_cleanup && self->config->thumbnail_cleanup_days > 0) {
+        GTask *task = g_task_new(NULL, NULL, NULL, NULL);
+        g_task_set_task_data(task, GINT_TO_POINTER(self->config->thumbnail_cleanup_days), NULL);
+        g_task_run_in_thread(task, thumbnail_cleanup_thread);
+        g_object_unref(task);
+    }
+    // again in a day
+    self->thumbnail_cleanup_timeout_id = g_timeout_add_seconds(24 * 60 * 60, on_thumbnail_cleanup_timeout, self);
+    return G_SOURCE_REMOVE;
 }
 
 void

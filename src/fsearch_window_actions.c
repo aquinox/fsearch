@@ -48,6 +48,7 @@
 
 #include <gdk/gdk.h>
 #include <glib/gi18n.h>
+#include <string.h>
 #include <libintl.h>
 #include <stdint.h>
 
@@ -76,6 +77,14 @@ action_set_active_bool(GActionGroup *group, const gchar *action_name, bool value
 
     if (action) {
         g_simple_action_set_state(G_SIMPLE_ACTION(action), g_variant_new_boolean(value));
+    }
+}
+
+static void
+action_set_state_string(GActionGroup *group, const gchar *action_name, const char *value) {
+    GAction *action = g_action_map_lookup_action(G_ACTION_MAP(group), action_name);
+    if (action) {
+        g_simple_action_set_state(G_SIMPLE_ACTION(action), g_variant_new_string(value));
     }
 }
 
@@ -896,7 +905,7 @@ fsearch_window_action_toggle_focus(GSimpleAction *action, GVariant *variant, gpo
     FsearchApplicationWindow *self = user_data;
     GtkWidget *widget = GTK_WIDGET(fsearch_application_window_get_search_entry(self));
     if (gtk_widget_is_focus(widget)) {
-        widget = GTK_WIDGET(fsearch_application_window_get_listview(self));
+        widget = fsearch_application_window_get_results_widget(self);
     }
     gtk_widget_grab_focus(widget);
 }
@@ -1077,6 +1086,95 @@ fsearch_window_action_show_modified_column(GSimpleAction *action, GVariant *vari
     config->show_modified_column = g_variant_get_boolean(variant);
 }
 
+// region Thumbnails and sorting
+
+static void
+fsearch_window_action_toggle_view(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_application_window_toggle_view_mode(user_data);
+}
+
+static void
+fsearch_window_action_view(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    FsearchApplicationWindow *self = user_data;
+    const char *view = g_variant_get_string(variant, NULL);
+    if (g_str_has_prefix(view, "thumbnails-")) {
+        const int size = (int)g_ascii_strtoll(view + strlen("thumbnails-"), NULL, 10);
+        fsearch_application_window_set_view_mode(self, FSEARCH_VIEW_MODE_THUMBNAILS, size);
+    }
+    else {
+        fsearch_application_window_set_view_mode(self, FSEARCH_VIEW_MODE_LIST, -1);
+    }
+}
+
+static void
+fsearch_window_action_zoom_in(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_application_window_zoom_thumbnails(user_data, 1);
+}
+
+static void
+fsearch_window_action_zoom_out(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_application_window_zoom_thumbnails(user_data, -1);
+}
+
+static const struct {
+    const char *name;
+    FsearchDatabaseIndexProperty property;
+} sort_orders[] = {
+    {"name", DATABASE_INDEX_PROPERTY_NAME},
+    {"path", DATABASE_INDEX_PROPERTY_PATH},
+    {"size", DATABASE_INDEX_PROPERTY_SIZE},
+    {"extension", DATABASE_INDEX_PROPERTY_EXTENSION},
+    {"type", DATABASE_INDEX_PROPERTY_FILETYPE},
+    {"modified", DATABASE_INDEX_PROPERTY_MODIFICATION_TIME},
+};
+
+static const char *
+get_sort_order_name(FsearchDatabaseIndexProperty property) {
+    for (guint i = 0; i < G_N_ELEMENTS(sort_orders); ++i) {
+        if (sort_orders[i].property == property) {
+            return sort_orders[i].name;
+        }
+    }
+    return "name";
+}
+
+static void
+fsearch_window_action_sort_by(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    FsearchApplicationWindow *self = user_data;
+    const char *name = g_variant_get_string(variant, NULL);
+    for (guint i = 0; i < G_N_ELEMENTS(sort_orders); ++i) {
+        if (strcmp(sort_orders[i].name, name) != 0) {
+            continue;
+        }
+        const FsearchDatabaseIndexProperty property = sort_orders[i].property;
+        FsearchSortDirection direction = fsearch_application_window_get_sort_direction(self);
+        if (property != fsearch_application_window_get_sort_order(self)) {
+            // the same direction the first click on the column header gives
+            FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+            const bool descending = config->sort_size_and_date_descending_first
+                                 && (property == DATABASE_INDEX_PROPERTY_SIZE
+                                     || property == DATABASE_INDEX_PROPERTY_MODIFICATION_TIME);
+            direction = descending ? FSEARCH_SORT_DIRECTION_DESCENDING : FSEARCH_SORT_DIRECTION_ASCENDING;
+        }
+        fsearch_application_window_sort_results(self, property, direction);
+        g_simple_action_set_state(action, variant);
+        return;
+    }
+}
+
+static void
+fsearch_window_action_sort_direction(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    FsearchApplicationWindow *self = user_data;
+    const bool descending = strcmp(g_variant_get_string(variant, NULL), "descending") == 0;
+    fsearch_application_window_sort_results(self,
+                                            fsearch_application_window_get_sort_order(self),
+                                            descending ? FSEARCH_SORT_DIRECTION_DESCENDING
+                                                       : FSEARCH_SORT_DIRECTION_ASCENDING);
+    g_simple_action_set_state(action, variant);
+}
+
+// endregion
+
 static void
 action_toggle_state_cb(GSimpleAction *saction, GVariant *parameter, gpointer user_data) {
     GAction *action = G_ACTION(saction);
@@ -1124,6 +1222,13 @@ static GActionEntry FsearchWindowActions[] = {
     {"search_mode", action_toggle_state_cb, NULL, "true", fsearch_window_action_search_mode},
     {"match_case", action_toggle_state_cb, NULL, "true", fsearch_window_action_match_case},
     {"filter", NULL, "i", "0", fsearch_window_action_set_filter},
+    // Thumbnails and sorting
+    {"toggle_view", fsearch_window_action_toggle_view},
+    {"view", fsearch_window_action_view, "s", "'list'"},
+    {"zoom_in", fsearch_window_action_zoom_in},
+    {"zoom_out", fsearch_window_action_zoom_out},
+    {"sort_by", fsearch_window_action_sort_by, "s", "'name'"},
+    {"sort_direction", fsearch_window_action_sort_direction, "s", "'ascending'"},
 };
 
 void
@@ -1181,6 +1286,20 @@ fsearch_window_actions_update(FsearchApplicationWindow *self) {
     action_set_active_bool(group, "show_size_column", config->show_size_column);
     action_set_active_bool(group, "show_modified_column", config->show_modified_column);
     action_set_active_int(group, "filter", active_filter);
+
+    if (fsearch_application_window_get_view_mode(self) == FSEARCH_VIEW_MODE_THUMBNAILS) {
+        g_autofree char *view = g_strdup_printf("thumbnails-%d", fsearch_application_window_get_thumbnail_size(self));
+        action_set_state_string(group, "view", view);
+    }
+    else {
+        action_set_state_string(group, "view", "list");
+    }
+    action_set_state_string(group, "sort_by", get_sort_order_name(fsearch_application_window_get_sort_order(self)));
+    action_set_state_string(group,
+                            "sort_direction",
+                            fsearch_application_window_get_sort_direction(self) == FSEARCH_SORT_DIRECTION_DESCENDING
+                                ? "descending"
+                                : "ascending");
 }
 
 void
