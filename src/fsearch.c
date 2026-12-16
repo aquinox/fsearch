@@ -26,6 +26,7 @@
 #include "fsearch_database_index_properties.h"
 #include "fsearch_database_info.h"
 #include "fsearch_database_work.h"
+#include "fsearch_drives.h"
 #include "fsearch_file_utils.h"
 #include "fsearch_preferences_dialog.h"
 #include "fsearch_preview.h"
@@ -38,6 +39,7 @@
 #include <gdk/gdk.h>
 #include <gio/gio.h>
 #include <gio/gmenumodel.h>
+#include <gio/gunixmounts.h>
 #include <glib-object.h>
 #include <glib.h>
 #include <glib/gi18n.h>
@@ -63,6 +65,14 @@ struct _FsearchApplication {
 
     guint file_manager_watch_id;
     bool has_file_manager_on_bus;
+
+    // Drives getting mounted or unmounted: rescan the folders they belong to
+    GUnixMountMonitor *mount_monitor;
+    GHashTable *mount_paths;
+    guint mounts_changed_timeout_id;
+    // Mount drives at startup: the database gets loaded (and scanned) once that's done
+    guint startup_mount_timeout_id;
+    bool database_load_queued;
 
     FsearchDatabaseState db_state;
 
@@ -277,6 +287,182 @@ action_cancel_update_database_activated(GSimpleAction *action, GVariant *paramet
     fsearch_database_cancel_scan(self->db);
 }
 
+// region Drives
+
+static void
+show_mount_errors(GtkWindow *parent, GPtrArray *errors) {
+    g_autoptr(GString) text = g_string_new(NULL);
+    for (guint i = 0; i < errors->len; ++i) {
+        g_string_append_printf(text, "%s%s", i > 0 ? "\n" : "", (char *)g_ptr_array_index(errors, i));
+    }
+    GtkWidget *dialog = gtk_message_dialog_new(parent,
+                                               GTK_DIALOG_DESTROY_WITH_PARENT,
+                                               GTK_MESSAGE_WARNING,
+                                               GTK_BUTTONS_CLOSE,
+                                               "%s",
+                                               ngettext("A drive couldn't be mounted",
+                                                        "Some drives couldn't be mounted",
+                                                        errors->len));
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", text->str);
+    g_signal_connect(dialog, "response", G_CALLBACK(gtk_widget_destroy), NULL);
+    gtk_widget_show(dialog);
+}
+
+static void
+on_mount_all_drives_finished(GObject *source, GAsyncResult *result, gpointer user_data) {
+    g_autoptr(GtkWindow) parent = user_data;
+    uint32_t num_candidates = 0;
+    uint32_t num_mounted = 0;
+    g_autoptr(GPtrArray) errors = NULL;
+    fsearch_drives_mount_all_finish(result, &num_candidates, &num_mounted, &errors);
+
+    if (errors->len > 0) {
+        show_mount_errors(parent, errors);
+    }
+    else if (num_candidates == 0) {
+        GtkWidget *dialog = gtk_message_dialog_new(parent,
+                                                   GTK_DIALOG_DESTROY_WITH_PARENT,
+                                                   GTK_MESSAGE_INFO,
+                                                   GTK_BUTTONS_CLOSE,
+                                                   "%s",
+                                                   _("All drives are mounted already"));
+        gtk_message_dialog_format_secondary_text(
+            GTK_MESSAGE_DIALOG(dialog),
+            "%s",
+            _("Only external drives (USB, memory cards) get mounted here, like when they're plugged in. Internal "
+              "disks can be mounted in the file manager."));
+        g_signal_connect(dialog, "response", G_CALLBACK(gtk_widget_destroy), NULL);
+        gtk_widget_show(dialog);
+    }
+    // Mounted drives get scanned when the mount monitor notices them
+}
+
+static GMountOperation *
+make_mount_operation(gpointer user_data) {
+    return gtk_mount_operation_new(GTK_WINDOW(user_data));
+}
+
+static void
+action_mount_all_drives_activated(GSimpleAction *action, GVariant *parameter, gpointer user_data) {
+    FsearchApplication *self = FSEARCH_APPLICATION_DEFAULT;
+    GtkWindow *parent = gtk_application_get_active_window(GTK_APPLICATION(self));
+    if (parent && !gtk_widget_get_visible(GTK_WIDGET(parent))) {
+        parent = NULL;
+    }
+    fsearch_drives_mount_all(parent ? make_mount_operation : NULL,
+                             parent,
+                             NULL,
+                             on_mount_all_drives_finished,
+                             parent ? g_object_ref(parent) : NULL);
+}
+
+static void
+rescan_folders_affected_by_mounts(FsearchApplication *self, GPtrArray *changed_paths) {
+    g_autoptr(GPtrArray) includes = fsearch_database_include_manager_get_includes(self->config->includes);
+    for (guint i = 0; i < includes->len; ++i) {
+        FsearchDatabaseInclude *include = g_ptr_array_index(includes, i);
+        if (!fsearch_database_include_get_active(include)) {
+            continue;
+        }
+        const char *include_path = fsearch_database_include_get_path(include);
+        for (guint j = 0; j < changed_paths->len; ++j) {
+            const char *mount_path = g_ptr_array_index(changed_paths, j);
+            if (fsearch_drives_mount_affects_folder(mount_path,
+                                                    include_path,
+                                                    fsearch_database_include_get_one_file_system(include))) {
+                g_debug("[app] %s got mounted or unmounted, rescanning %s", mount_path, include_path);
+                g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_rescan_index(include_path);
+                fsearch_database_work_set_quick(work, fsearch_database_get_quick_rescans_enabled());
+                fsearch_database_queue_work(self->db, work);
+                break;
+            }
+        }
+    }
+}
+
+static gboolean
+on_mounts_changed_settled(gpointer user_data) {
+    FsearchApplication *self = FSEARCH_APPLICATION(user_data);
+    self->mounts_changed_timeout_id = 0;
+
+    g_autoptr(GHashTable) current = fsearch_drives_get_mount_paths();
+    g_autoptr(GPtrArray) changed = g_ptr_array_new_with_free_func(g_free);
+    GHashTableIter iter;
+    gpointer path = NULL;
+    g_hash_table_iter_init(&iter, current);
+    while (g_hash_table_iter_next(&iter, &path, NULL)) {
+        if (!g_hash_table_contains(self->mount_paths, path)) {
+            g_ptr_array_add(changed, g_strdup(path));
+        }
+    }
+    g_hash_table_iter_init(&iter, self->mount_paths);
+    while (g_hash_table_iter_next(&iter, &path, NULL)) {
+        if (!g_hash_table_contains(current, path)) {
+            g_ptr_array_add(changed, g_strdup(path));
+        }
+    }
+    g_clear_pointer(&self->mount_paths, g_hash_table_unref);
+    self->mount_paths = g_steal_pointer(&current);
+
+    if (changed->len > 0 && self->db) {
+        rescan_folders_affected_by_mounts(self, changed);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static void
+on_mounts_changed(GUnixMountMonitor *monitor, gpointer user_data) {
+    FsearchApplication *self = FSEARCH_APPLICATION(user_data);
+    // Mounting several drives changes the mounts several times: wait until things settle
+    g_clear_handle_id(&self->mounts_changed_timeout_id, g_source_remove);
+    self->mounts_changed_timeout_id = g_timeout_add_seconds(2, on_mounts_changed_settled, self);
+}
+
+static void
+queue_database_load(FsearchApplication *self) {
+    if (self->database_load_queued) {
+        return;
+    }
+    self->database_load_queued = true;
+    g_clear_handle_id(&self->startup_mount_timeout_id, g_source_remove);
+
+    // Drives mounted from here on get rescanned when they show up
+    g_clear_pointer(&self->mount_paths, g_hash_table_unref);
+    self->mount_paths = fsearch_drives_get_mount_paths();
+    if (!self->mount_monitor) {
+        self->mount_monitor = g_unix_mount_monitor_get();
+        g_signal_connect(self->mount_monitor, "mounts-changed", G_CALLBACK(on_mounts_changed), self);
+    }
+
+    g_autoptr(FsearchDatabaseWork) work_load = fsearch_database_work_new_load();
+    fsearch_database_queue_work(self->db, work_load);
+}
+
+static void
+on_startup_mount_finished(GObject *source, GAsyncResult *result, gpointer user_data) {
+    uint32_t num_candidates = 0;
+    uint32_t num_mounted = 0;
+    g_autoptr(GPtrArray) errors = NULL;
+    fsearch_drives_mount_all_finish(result, &num_candidates, &num_mounted, &errors);
+    g_debug("[app] startup: mounted %u of %u drives", num_mounted, num_candidates);
+
+    FsearchApplication *self = FSEARCH_APPLICATION_DEFAULT;
+    if (self) {
+        queue_database_load(self);
+    }
+}
+
+static gboolean
+on_startup_mount_timeout(gpointer user_data) {
+    FsearchApplication *self = FSEARCH_APPLICATION(user_data);
+    self->startup_mount_timeout_id = 0;
+    g_debug("[app] startup: mounting drives takes too long, loading the database anyway");
+    queue_database_load(self);
+    return G_SOURCE_REMOVE;
+}
+
+// endregion
+
 static void
 action_update_database_activated(GSimpleAction *action, GVariant *parameter, gpointer user_data) {
     FsearchApplication *self = FSEARCH_APPLICATION_DEFAULT;
@@ -324,6 +510,14 @@ fsearch_application_shutdown(GApplication *app) {
             fsearch_application_window_prepare_shutdown(window);
         }
     }
+
+    g_clear_handle_id(&self->mounts_changed_timeout_id, g_source_remove);
+    g_clear_handle_id(&self->startup_mount_timeout_id, g_source_remove);
+    if (self->mount_monitor) {
+        g_signal_handlers_disconnect_by_data(self->mount_monitor, self);
+        g_clear_object(&self->mount_monitor);
+    }
+    g_clear_pointer(&self->mount_paths, g_hash_table_unref);
 
     if (self->file_manager_watch_id) {
         g_bus_unwatch_name(self->file_manager_watch_id);
@@ -483,8 +677,14 @@ fsearch_application_startup(GApplication *app) {
     g_signal_connect_object(self->db, "scan-started", G_CALLBACK(on_database_scan_started), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "scan-finished", G_CALLBACK(on_database_update_finished), self, G_CONNECT_AFTER);
 
-    g_autoptr(FsearchDatabaseWork) work_load = fsearch_database_work_new_load();
-    fsearch_database_queue_work(self->db, work_load);
+    if (self->config->mount_drives_on_startup) {
+        // Mount the drives first, so the scans after launch find them and can reuse what the database knows
+        self->startup_mount_timeout_id = g_timeout_add_seconds(30, on_startup_mount_timeout, self);
+        fsearch_drives_mount_all(NULL, NULL, NULL, on_startup_mount_finished, NULL);
+    }
+    else {
+        queue_database_load(self);
+    }
 
     self->file_manager_watch_id = g_bus_watch_name(G_BUS_TYPE_SESSION,
                                                    "org.freedesktop.FileManager1",
@@ -539,6 +739,7 @@ static GActionEntry fsearch_app_entries[] = {
     {"forum", action_forum_activated, NULL, NULL, NULL},
     {"update_database", action_update_database_activated, NULL, NULL, NULL},
     {"cancel_update_database", action_cancel_update_database_activated, NULL, NULL, NULL},
+    {"mount_all_drives", action_mount_all_drives_activated, NULL, NULL, NULL},
     {"preferences", action_preferences_activated, "u", NULL, NULL},
     {"quit", action_quit_activated, NULL, NULL, NULL}};
 

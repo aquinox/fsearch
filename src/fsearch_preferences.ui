@@ -213,6 +213,24 @@
                           </packing>
                         </child>
                         <child>
+                          <object class="GtkCheckButton" id="mount_drives_button">
+                            <property name="label" translatable="yes">Mount all external drives when FSearch starts</property>
+                            <property name="visible">True</property>
+                            <property name="can-focus">True</property>
+                            <property name="receives-default">False</property>
+                            <property name="has-tooltip">True</property>
+                            <property name="draw-indicator">True</property>
+                            <signal name="focus-out-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                            <signal name="leave-notify-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                            <signal name="query-tooltip" handler="on_help_show" object="help_mount_drives" swapped="no"/>
+                          </object>
+                          <packing>
+                            <property name="expand">False</property>
+                            <property name="fill">True</property>
+                            <property name="position">8</property>
+                          </packing>
+                        </child>
+                        <child>
                           <object class="GtkFrame" id="action_after_file_open_frame">
                             <property name="visible">True</property>
                             <property name="can-focus">False</property>
@@ -316,7 +334,7 @@
                           <packing>
                             <property name="expand">False</property>
                             <property name="fill">True</property>
-                            <property name="position">8</property>
+                            <property name="position">9</property>
                           </packing>
                         </child>
                       </object>
@@ -1721,6 +1739,27 @@ A file that was overwritten in place (same name, same folder) can keep its old s
                     <property name="name">quick_rescan</property>
                     <property name="title">quick_rescan</property>
                     <property name="position">46</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="help_mount_drives">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="label" translatable="yes">&lt;b&gt;Mount all external drives when FSearch starts:&lt;/b&gt;
+
+Linux mounts a USB drive when it gets plugged in, but drives that were already connected when the computer started stay unmounted until you open them in the file manager, and until then FSearch can't see them.
+
+With this option FSearch mounts them itself when it starts, before it updates the database. Only external drives and memory cards get mounted, like when they're plugged in; internal disks and drives that need a password are left alone.
+
+To mount them right now, use Mount All Drives in the menu.</property>
+                    <property name="use-markup">True</property>
+                    <property name="wrap">True</property>
+                    <property name="selectable">True</property>
+                  </object>
+                  <packing>
+                    <property name="name">mount_drives</property>
+                    <property name="title">mount_drives</property>
+                    <property name="position">47</property>
                   </packing>
                 </child>
               </object>

@@ -120,6 +120,7 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_BOOL(show_indexing_status, true),
     CONF_BOOL(keep_running_in_background, true),
     CONF_BOOL(quick_rescan, true),
+    CONF_BOOL(mount_drives_on_startup, false),
     CONF_INT(folder_sort_mode, FSEARCH_FOLDER_SORT_MODE_DEFAULT),
     CONF_BOOL(sort_size_and_date_descending_first, true),
     CONF_BOOL(show_menubar, true),

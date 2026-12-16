@@ -12,6 +12,7 @@ test_database = executable('test_database', 'test_database.c', dependencies : li
 test_database_file = executable('test_database_file', 'test_database_file.c', dependencies : libfsearch_core_dep)
 test_database_scan = executable('test_database_scan', 'test_database_scan.c', dependencies : libfsearch_core_dep)
 test_database_search_view = executable('test_database_search_view', 'test_database_search_view.c', dependencies : libfsearch_core_dep)
+test_drives = executable('test_drives', 'test_drives.c', dependencies : libfsearch_core_dep)
 
 test('test_database',
      test_database,
@@ -113,4 +114,11 @@ test('test_database_scan',
          'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
      ],
      timeout : 180,
+)
+test('test_drives',
+     test_drives,
+     env : [
+         'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
+         'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
+     ],
 )

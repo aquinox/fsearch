@@ -82,6 +82,8 @@ struct _FsearchConfig {
     bool keep_running_in_background;
     // Automatic rescans (after launch, on schedule) only read the folders that changed since the previous scan
     bool quick_rescan;
+    // Mount external drives (like the desktop does when they get plugged in) before loading the database
+    bool mount_drives_on_startup;
     // Where folders end up relative to files in the result list
     FsearchFolderSortMode folder_sort_mode;
     // First click on a column header sorts size and date descending (largest/newest first)

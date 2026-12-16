@@ -37,6 +37,11 @@
                     <attribute name="action">app.cancel_update_database</attribute>
                     <attribute name="icon">process-stop</attribute>
                 </item>
+                <item>
+                    <attribute name="label" translatable="yes">Mount All Drives</attribute>
+                    <attribute name="action">app.mount_all_drives</attribute>
+                    <attribute name="icon">drive-harddisk</attribute>
+                </item>
             </section>
             <section>
                 <item>
