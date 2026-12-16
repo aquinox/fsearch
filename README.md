@@ -14,7 +14,7 @@ FSearch is a fast file search utility, inspired by Everything Search Engine. It'
 ## Unofficial aquinox build
 
 This fork adds a few features on top of the FSearch development version. It is **not made or supported by the
-FSearch author**, so please report problems with it [here](https://github.com/aquinox/fsearch/issues), not upstream.
+FSearch author**, so please don't report problems with this build upstream.
 Downloads are on the [Releases](https://github.com/aquinox/fsearch/releases) page (Debian package for Ubuntu 24.04 /
 Linux Mint 22). The changes live on the `aquinox` branch; `master` follows upstream.
 
