@@ -113,13 +113,16 @@ new_view(Fixture *f, FsearchDatabaseSortOrderChain chain, FsearchSortDirection d
     g_autoptr(FsearchQuery) query = fsearch_query_new("", NULL, filters, 0, "test");
     fsearch_filter_manager_unref(filters);
 
-    FsearchDatabaseChunkedArray *folder_chunks = fsearch_database_chunked_array_new(darray_copy(f->folders),
+    // The chunked arrays copy what they need, the input arrays stay ours
+    g_autoptr(DynamicArray) folders = darray_copy(f->folders);
+    g_autoptr(DynamicArray) files = darray_copy(f->files);
+    FsearchDatabaseChunkedArray *folder_chunks = fsearch_database_chunked_array_new(folders,
                                                                                     FALSE,
                                                                                     chain,
                                                                                     DATABASE_ENTRY_TYPE_FOLDER,
                                                                                     NULL,
                                                                                     NULL);
-    FsearchDatabaseChunkedArray *file_chunks = fsearch_database_chunked_array_new(darray_copy(f->files),
+    FsearchDatabaseChunkedArray *file_chunks = fsearch_database_chunked_array_new(files,
                                                                                   FALSE,
                                                                                   chain,
                                                                                   DATABASE_ENTRY_TYPE_FILE,

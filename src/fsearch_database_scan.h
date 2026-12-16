@@ -13,6 +13,7 @@ db_scan_folder(const char *path,
                FsearchFolderMonitorFanotify *fanotify_monitor,
                FsearchFolderMonitorInotify *inotify_monitor,
                bool one_file_system,
+               uint32_t num_threads,
                GCancellable *cancellable,
                void (*status_cb)(const char *, gpointer),
                gpointer status_cb_data);

@@ -52,6 +52,11 @@ db_entry_folder_get_num_files(FsearchDatabaseEntry *entry);
 uint32_t
 db_entry_folder_get_num_folders(FsearchDatabaseEntry *entry);
 
+// Adds `size` to the folder's own size only. Its parents are left untouched (used by the parallel scan,
+// which sums up folder sizes in one pass after the scan instead of walking up the tree for every file).
+void
+db_entry_folder_add_size_no_propagate(FsearchDatabaseEntry *folder, off_t size);
+
 void
 db_entry_set_mtime(FsearchDatabaseEntry *entry, time_t mtime);
 

@@ -769,6 +769,11 @@ database_scan_in_local_instance() {
         return EXIT_FAILURE;
     }
 
+    // Without this, --update-database can't save anything before FSearch was started once
+    char data_dir[PATH_MAX] = "";
+    fsearch_file_utils_init_data_dir_path(data_dir, sizeof(data_dir));
+    fsearch_file_utils_create_dir(data_dir);
+
     g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), "fsearch", "fsearch.db", NULL);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
     g_autoptr(FsearchDatabase) db = fsearch_database_new(g_steal_pointer(&db_file), config->includes, config->excludes);

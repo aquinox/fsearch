@@ -607,6 +607,19 @@ db_entry_compare_entries_by_name(FsearchDatabaseEntry **a, FsearchDatabaseEntry 
 }
 
 void
+db_entry_folder_add_size_no_propagate(FsearchDatabaseEntry *folder, off_t size) {
+    g_return_if_fail(folder);
+    g_assert(db_entry_is_folder(folder));
+    size_t offset = 0;
+    if (db_entry_get_attribute_offset(folder->attribute_flags, DATABASE_INDEX_PROPERTY_SIZE, &offset)) {
+        off_t old_size = 0;
+        db_entry_get_attribute_for_offset(folder, offset, &old_size, sizeof(old_size));
+        old_size += size;
+        db_entry_set_attribute_for_offset(folder, offset, &old_size, sizeof(old_size));
+    }
+}
+
+void
 db_entry_set_mtime(FsearchDatabaseEntry *entry, time_t mtime) {
     db_entry_set_attribute(entry, DATABASE_INDEX_PROPERTY_MODIFICATION_TIME, &mtime, sizeof(mtime));
 }

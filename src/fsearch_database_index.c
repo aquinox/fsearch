@@ -10,6 +10,7 @@
 #include "fsearch_database_index_properties.h"
 #include "fsearch_database_index_store.h"
 #include "fsearch_database_scan.h"
+#include "fsearch_disk_utils.h"
 #include "fsearch_file_utils.h"
 #include "fsearch_folder_monitor_event.h"
 #include "fsearch_folder_monitor_fanotify.h"
@@ -634,6 +635,7 @@ process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
                             self->fanotify_monitor,
                             self->inotify_monitor,
                             fsearch_database_include_get_one_file_system(self->include),
+                            1,
                             NULL,
                             NULL,
                             NULL)) {
@@ -1131,14 +1133,31 @@ fsearch_database_index_scan(FsearchDatabaseIndex *self, GCancellable *cancellabl
 
     g_autoptr(GTimer) scan_timer = g_timer_new();
 
-    if (!db_scan_folder(fsearch_database_include_get_path(self->include),
+    const char *root_path = fsearch_database_include_get_path(self->include);
+    const bool one_file_system = fsearch_database_include_get_one_file_system(self->include);
+    // A folder that lies entirely on one spinning disk is scanned the classic way, one folder at a time.
+    // Everything else uses the parallel walk: SSDs get several readers, and any spinning disk the walk
+    // crosses into (e.g. a drive mounted below the folder) still gets only one reader.
+    FsearchDiskInfo disk_info = {.rotational = true};
+    const bool have_disk_info = fsearch_disk_info_for_path(root_path, &disk_info);
+    const bool single_device = one_file_system || !fsearch_disk_utils_path_has_mounts_below(root_path);
+    const bool sequential = !have_disk_info || (disk_info.rotational && single_device);
+    const uint32_t num_threads = sequential ? 1 : fsearch_disk_utils_get_num_scan_threads();
+    g_debug("[index] scanning %s with %u thread(s) (%s disk%s)",
+            root_path,
+            num_threads,
+            disk_info.known ? (disk_info.rotational ? "spinning" : "solid state") : "unknown",
+            single_device ? "" : ", other file systems mounted below");
+
+    if (!db_scan_folder(root_path,
                         NULL,
                         folders,
                         files,
                         self->exclude_manager,
                         self->fanotify_monitor,
                         self->inotify_monitor,
-                        fsearch_database_include_get_one_file_system(self->include),
+                        one_file_system,
+                        num_threads,
                         cancellable,
                         scan_status_cb,
                         self)) {

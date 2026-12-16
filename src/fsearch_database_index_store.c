@@ -1,6 +1,7 @@
 #define G_LOG_DOMAIN "fsearch-database-index-store"
 
 #include "fsearch_database_index_store.h"
+#include "fsearch_disk_utils.h"
 
 #include "fsearch_array.h"
 #include "fsearch_database_chunked_array.h"
@@ -794,6 +795,72 @@ fsearch_database_index_store_unref(FsearchDatabaseIndexStore *store) {
     }
 }
 
+typedef struct {
+    dev_t disk_id;
+    GPtrArray *indices; // borrowed
+    GCancellable *cancellable;
+    GThread *thread;
+} IndexScanGroup;
+
+static gpointer
+index_scan_group_thread(gpointer data) {
+    IndexScanGroup *group = data;
+    for (guint i = 0; i < group->indices->len; ++i) {
+        fsearch_database_index_scan(g_ptr_array_index(group->indices, i), group->cancellable);
+    }
+    return NULL;
+}
+
+// Scans all indices. Folders on the same disk are scanned one after another, folders on different disks
+// (e.g. several external drives) at the same time, so a full scan takes about as long as the slowest disk
+// instead of all disks added up.
+static void
+scan_indices_by_disk(GPtrArray *indices, GCancellable *cancellable) {
+    g_autoptr(GHashTable) groups_by_disk = g_hash_table_new(g_int64_hash, g_int64_equal);
+    g_autoptr(GPtrArray) groups = g_ptr_array_new();
+    G_STATIC_ASSERT(sizeof(dev_t) == sizeof(gint64));
+
+    for (guint i = 0; i < indices->len; ++i) {
+        FsearchDatabaseIndex *index = g_ptr_array_index(indices, i);
+        FsearchDiskInfo info = {0};
+        // Folders we can't access end up in the "0" group, their scan fails quickly anyway
+        const dev_t disk_id = fsearch_disk_info_for_path(fsearch_database_index_get_path(index), &info)
+                                ? info.disk_id
+                                : 0;
+        IndexScanGroup *group = g_hash_table_lookup(groups_by_disk, &disk_id);
+        if (!group) {
+            group = g_new0(IndexScanGroup, 1);
+            group->disk_id = disk_id;
+            group->indices = g_ptr_array_new();
+            group->cancellable = cancellable;
+            g_hash_table_insert(groups_by_disk, &group->disk_id, group);
+            g_ptr_array_add(groups, group);
+        }
+        g_ptr_array_add(group->indices, index);
+    }
+
+    if (groups->len == 1) {
+        index_scan_group_thread(g_ptr_array_index(groups, 0));
+    }
+    else {
+        g_debug("[index_store] scanning %u disks in parallel", groups->len);
+        for (guint i = 0; i < groups->len; ++i) {
+            IndexScanGroup *group = g_ptr_array_index(groups, i);
+            group->thread = g_thread_new("FsearchDiskScan", index_scan_group_thread, group);
+        }
+        for (guint i = 0; i < groups->len; ++i) {
+            IndexScanGroup *group = g_ptr_array_index(groups, i);
+            g_thread_join(group->thread);
+        }
+    }
+
+    for (guint i = 0; i < groups->len; ++i) {
+        IndexScanGroup *group = g_ptr_array_index(groups, i);
+        g_ptr_array_unref(group->indices);
+        g_free(group);
+    }
+}
+
 /* Lifecycle */
 void
 fsearch_database_index_store_start(FsearchDatabaseIndexStore *store, GCancellable *cancellable) {
@@ -815,9 +882,9 @@ fsearch_database_index_store_start(FsearchDatabaseIndexStore *store, GCancellabl
                                                                            store->flags,
                                                                            store->monitor.ctx,
                                                                            store);
-        fsearch_database_index_scan(index, cancellable);
         g_ptr_array_add(indices, g_steal_pointer(&index));
     }
+    scan_indices_by_disk(indices, cancellable);
     if (g_cancellable_is_cancelled(cancellable)) {
         return;
     }

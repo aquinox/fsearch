@@ -10,6 +10,7 @@ test_database_chunked_array = executable('test_database_chunked_array', 'test_da
 test_database_index_store = executable('test_database_index_store', 'test_database_index_store.c', dependencies : libfsearch_core_dep)
 test_database = executable('test_database', 'test_database.c', dependencies : libfsearch_core_dep)
 test_database_file = executable('test_database_file', 'test_database_file.c', dependencies : libfsearch_core_dep)
+test_database_scan = executable('test_database_scan', 'test_database_scan.c', dependencies : libfsearch_core_dep)
 test_database_search_view = executable('test_database_search_view', 'test_database_search_view.c', dependencies : libfsearch_core_dep)
 
 test('test_database',
@@ -104,4 +105,12 @@ test('test_database_search_view',
          'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
      ],
      timeout : 120,
+)
+test('test_database_scan',
+     test_database_scan,
+     env : [
+         'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
+         'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
+     ],
+     timeout : 180,
 )
