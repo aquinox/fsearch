@@ -11,7 +11,7 @@ struct FsearchQueryLexer {
     uint32_t input_pos;
 };
 
-static const char *reserved_chars = ":=<>()";
+static const char *reserved_chars = ":=<>()|";
 
 static char
 get_next_input_char(FsearchQueryLexer *lexer) {
@@ -105,6 +105,14 @@ fsearch_query_lexer_get_next_token(FsearchQueryLexer *lexer, GString **result) {
     }
     case '!':
         return FSEARCH_QUERY_TOKEN_NOT;
+    case '|': {
+        // a|b means a OR b, like in Everything ("||" works too)
+        char c1 = get_next_char(lexer);
+        if (c1 != '|') {
+            give_back_char(lexer, c1);
+        }
+        return FSEARCH_QUERY_TOKEN_OR;
+    }
     case '(':
         return FSEARCH_QUERY_TOKEN_BRACKET_OPEN;
     case ')':

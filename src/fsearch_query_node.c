@@ -102,6 +102,17 @@ fsearch_query_node_new_date_modified(FsearchQueryFlags flags,
         // E.g. dm:=january doesn't mean 1 January 00:00 but the whole January
         comp_type = FSEARCH_QUERY_NODE_COMPARISON_RANGE;
     }
+    else if (dm_end > dm_start) {
+        // The same goes for > and <=: dm:>2024 means after 2024 (not after 1 January 2024), dm:<=2024 includes 2024
+        if (comp_type == FSEARCH_QUERY_NODE_COMPARISON_GREATER) {
+            dm_start = dm_end;
+            comp_type = FSEARCH_QUERY_NODE_COMPARISON_GREATER_EQ;
+        }
+        else if (comp_type == FSEARCH_QUERY_NODE_COMPARISON_SMALLER_EQ) {
+            dm_start = dm_end;
+            comp_type = FSEARCH_QUERY_NODE_COMPARISON_SMALLER;
+        }
+    }
     return new_numeric_node(dm_start,
                             dm_end,
                             comp_type,

@@ -1,6 +1,9 @@
 #include "fsearch_time_utils.h"
 
 #include <glib.h>
+#include <langinfo.h>
+#include <stdio.h>
+#include <string.h>
 #include <stdint.h>
 #include <time.h>
 
@@ -352,9 +355,16 @@ parse_implicit_date_time_constants(const char *str, struct tm *start, struct tm 
     struct tm tm_end = {};
 
     if (date_type == FSEARCH_DATE_REFERS_TO_NOW) {
-        // start of the current year/month/... until now
+        // the current year/month/..., all of it (a file saved this very second is from this year as well)
         tm_start = round_down_tm_with_date_time_accuracy(tm_now, type);
-        tm_end = tm_now;
+        if (type == FSEARCH_DATE_TIME_TYPE_SECOND) {
+            tm_end = tm_start;
+            tm_end.tm_sec++;
+            mktime(&tm_end);
+        }
+        else {
+            tm_end = subtract_from_tm(tm_start, type, -1);
+        }
     }
     else {
         if (date_type == FSEARCH_DATE_REFERS_TO_PAST_FINAL) {
@@ -362,8 +372,10 @@ parse_implicit_date_time_constants(const char *str, struct tm *start, struct tm 
             tm_end = round_down_tm_with_date_time_accuracy(tm_now, type);
         }
         else {
-            // end at now
+            // end at now, including this second
             tm_end = tm_now;
+            tm_end.tm_sec++;
+            mktime(&tm_end);
         }
         // start num * years/months/... before tm_end
         tm_start = subtract_from_tm(tm_end, type, (gint)num);
@@ -467,9 +479,108 @@ round_down_tm_to_reference_with_date_time_accuracy(struct tm *tm, struct tm *tm_
     return true;
 }
 
+// "mar2025", "march2025", "2025mar": a month of a given year
+static bool
+parse_month_of_year(const char *str, time_t *time_start_out, time_t *time_end_out) {
+    for (uint32_t i = 0; i < G_N_ELEMENTS(date_constants); ++i) {
+        if (date_constants[i].type != FSEARCH_DATE_TIME_TYPE_MONTH) {
+            continue;
+        }
+        const char *name = date_constants[i].format;
+        const size_t name_len = strlen(name);
+        const char *year_str = NULL;
+        if (g_str_has_prefix(str, name)) {
+            year_str = str + name_len;
+        }
+        else if (g_str_has_suffix(str, name) && strlen(str) > name_len) {
+            year_str = NULL;
+            // year first: copy it out
+            g_autofree char *year_part = g_strndup(str, strlen(str) - name_len);
+            char *end = NULL;
+            const int64_t year = g_ascii_strtoll(year_part, &end, 10);
+            if (end == year_part || *end != '\0' || year < 1970 || year > 9999) {
+                continue;
+            }
+            g_autofree char *iso = g_strdup_printf("%04" G_GINT64_FORMAT "-%02d", year, (int)date_constants[i].val);
+            return fsearch_date_time_parse_interval(iso, time_start_out, time_end_out);
+        }
+        if (!year_str || strlen(year_str) != 4) {
+            continue;
+        }
+        char *end = NULL;
+        const int64_t year = g_ascii_strtoll(year_str, &end, 10);
+        if (end == year_str || *end != '\0' || year < 1970) {
+            continue;
+        }
+        g_autofree char *iso = g_strdup_printf("%04" G_GINT64_FORMAT "-%02d", year, (int)date_constants[i].val);
+        return fsearch_date_time_parse_interval(iso, time_start_out, time_end_out);
+    }
+    return false;
+}
+
+// Whether the user's locale writes the day before the month (15-3-2025) or after it (3/15/2025)
+static bool
+locale_puts_day_first(void) {
+    const char *fmt = nl_langinfo(D_FMT);
+    if (!fmt) {
+        return true;
+    }
+    const char *day = strstr(fmt, "%d");
+    if (!day) {
+        day = strstr(fmt, "%e");
+    }
+    const char *month = strstr(fmt, "%m");
+    if (!day || !month) {
+        return true;
+    }
+    return day < month;
+}
+
+// Dates the way people write them: 15-3-2025, 15/03/2025, 15.3.2025 (day first or month first, depending on the
+// locale), and a month of a year: 3-2025, 03/2025
+static bool
+parse_local_date(const char *str, time_t *time_start_out, time_t *time_end_out) {
+    int a = 0;
+    int b = 0;
+    int year = 0;
+    char sep1 = 0;
+    char sep2 = 0;
+    char rest = 0;
+    int day = 0;
+    int month = 0;
+    if (sscanf(str, "%2d%c%2d%c%4d%c", &a, &sep1, &b, &sep2, &year, &rest) == 5 && sep1 == sep2
+        && (sep1 == '-' || sep1 == '/' || sep1 == '.') && year >= 1970) {
+        if (locale_puts_day_first()) {
+            day = a;
+            month = b;
+        }
+        else {
+            day = b;
+            month = a;
+        }
+        if (month < 1 || month > 12 || day < 1 || day > 31) {
+            return false;
+        }
+        g_autofree char *iso = g_strdup_printf("%04d-%02d-%02d", year, month, day);
+        return fsearch_date_time_parse_interval(iso, time_start_out, time_end_out);
+    }
+    if (sscanf(str, "%2d%c%4d%c", &month, &sep1, &year, &rest) == 3 && (sep1 == '-' || sep1 == '/' || sep1 == '.')
+        && year >= 1970 && month >= 1 && month <= 12) {
+        g_autofree char *iso = g_strdup_printf("%04d-%02d", year, month);
+        return fsearch_date_time_parse_interval(iso, time_start_out, time_end_out);
+    }
+    return false;
+}
+
 bool
-fsearch_date_time_parse_interval(const char *str, time_t *time_start_out, time_t *time_end_out) {
+fsearch_date_time_parse_interval(const char *str_in, time_t *time_start_out, time_t *time_end_out) {
+    // TODAY, Today and today are all the same
+    g_autofree char *str = g_ascii_strdown(str_in, -1);
+
     if (parse_date_time_constants(str, time_start_out, time_end_out)) {
+        return true;
+    }
+    if (parse_month_of_year(str, time_start_out, time_end_out)) {
         return true;
     }
 
@@ -552,5 +663,5 @@ fsearch_date_time_parse_interval(const char *str, time_t *time_start_out, time_t
         return true;
     }
 
-    return false;
+    return parse_local_date(str, time_start_out, time_end_out);
 }

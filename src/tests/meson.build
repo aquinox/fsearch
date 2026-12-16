@@ -9,6 +9,7 @@ test_database_exclude = executable('test_database_exclude', 'test_database_exclu
 test_database_chunked_array = executable('test_database_chunked_array', 'test_database_chunked_array.c', dependencies : libfsearch_core_dep)
 test_database_index_store = executable('test_database_index_store', 'test_database_index_store.c', dependencies : libfsearch_core_dep)
 test_database = executable('test_database', 'test_database.c', dependencies : libfsearch_core_dep)
+test_query_everything = executable('test_query_everything', 'test_query_everything.c', dependencies : libfsearch_core_dep)
 test_database_file = executable('test_database_file', 'test_database_file.c', dependencies : libfsearch_core_dep)
 
 test('test_database',
@@ -94,5 +95,12 @@ test('test_time_utils',
      env: [
        'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
        'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
+     ],
+)
+test('test_query_everything',
+     test_query_everything,
+     env : [
+         'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
+         'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
      ],
 )
