@@ -1,3 +1,17 @@
+fsearch (1:0.3+aquinox4) noble; urgency=medium
+
+  * Mount All Drives (File menu and header menu): mounts all external drives
+    that the desktop left unmounted because they were already connected at
+    boot. Optionally at startup, before the database is updated.
+  * Drives mounted or unmounted while FSearch runs: the folders they belong
+    to get a quick rescan.
+  * Fix: with monitoring, mounting a drive below a monitored folder made the
+    event handler read the whole drive without a way to cancel it (and
+    ignored "one file system").
+  * Dutch translation for the strings this build adds.
+
+ -- aquinox <20802581+aquinox@users.noreply.github.com>  Wed, 16 Dec 2026 20:00:00 +0100
+
 fsearch (1:0.3+aquinox3) noble; urgency=medium
 
   * Quick rescans: after launch, on schedule and when a drive comes back,

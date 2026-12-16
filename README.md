@@ -34,6 +34,12 @@ What's different from upstream:
   unchanged folder is the one thing a quick rescan can't see). FAT/exFAT drives and network folders are always
   read in full. Can be turned off under Preferences > Interface. Changing the settings of a folder (e.g.
   monitoring) also no longer causes a full rescan.
+- **Mount All Drives** (File menu, or the drive button in the header menu): Linux only mounts a USB drive when it
+  gets plugged in, so drives that were connected at boot stay invisible until you click them in the file manager.
+  This mounts all of them at once (external drives and memory cards, not internal disks). With *Mount all external
+  drives when FSearch starts* (Preferences > Interface) it happens automatically, before the database is updated.
+  Drives that get mounted or unmounted while FSearch runs trigger a quick rescan of the folders they belong to.
+- **Dutch translation** for everything this build adds.
 - **Drag and drop:** drag selected results from the Name column into other applications. Drags in the other
   columns still select with a rubber band.
 - **Ctrl+C in the search field** copies the selected results when no text is selected, so you can search, press
