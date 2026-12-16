@@ -159,6 +159,42 @@
                           </packing>
                         </child>
                         <child>
+                          <object class="GtkCheckButton" id="keep_running_button">
+                            <property name="label" translatable="yes">Keep running in the background when the window is closed</property>
+                            <property name="visible">True</property>
+                            <property name="can-focus">True</property>
+                            <property name="receives-default">False</property>
+                            <property name="has-tooltip">True</property>
+                            <property name="draw-indicator">True</property>
+                            <signal name="focus-out-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                            <signal name="leave-notify-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                            <signal name="query-tooltip" handler="on_help_show" object="help_keep_running" swapped="no"/>
+                          </object>
+                          <packing>
+                            <property name="expand">False</property>
+                            <property name="fill">True</property>
+                            <property name="position">5</property>
+                          </packing>
+                        </child>
+                        <child>
+                          <object class="GtkCheckButton" id="autostart_button">
+                            <property name="label" translatable="yes">Start in the background when I log in</property>
+                            <property name="visible">True</property>
+                            <property name="can-focus">True</property>
+                            <property name="receives-default">False</property>
+                            <property name="has-tooltip">True</property>
+                            <property name="draw-indicator">True</property>
+                            <signal name="focus-out-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                            <signal name="leave-notify-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                            <signal name="query-tooltip" handler="on_help_show" object="help_autostart" swapped="no"/>
+                          </object>
+                          <packing>
+                            <property name="expand">False</property>
+                            <property name="fill">True</property>
+                            <property name="position">6</property>
+                          </packing>
+                        </child>
+                        <child>
                           <object class="GtkFrame" id="action_after_file_open_frame">
                             <property name="visible">True</property>
                             <property name="can-focus">False</property>
@@ -262,7 +298,7 @@
                           <packing>
                             <property name="expand">False</property>
                             <property name="fill">True</property>
-                            <property name="position">5</property>
+                            <property name="position">7</property>
                           </packing>
                         </child>
                       </object>
@@ -443,6 +479,74 @@
                             <property name="expand">False</property>
                             <property name="fill">True</property>
                             <property name="position">7</property>
+                          </packing>
+                        </child>
+                        <child>
+                          <object class="GtkCheckButton" id="size_date_descending_button">
+                            <property name="label" translatable="yes">Sort size and date with largest / newest first</property>
+                            <property name="visible">True</property>
+                            <property name="can-focus">True</property>
+                            <property name="receives-default">False</property>
+                            <property name="has-tooltip">True</property>
+                            <property name="draw-indicator">True</property>
+                            <signal name="focus-out-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                            <signal name="leave-notify-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                            <signal name="query-tooltip" handler="on_help_show" object="help_size_date_descending" swapped="no"/>
+                          </object>
+                          <packing>
+                            <property name="expand">False</property>
+                            <property name="fill">True</property>
+                            <property name="position">8</property>
+                          </packing>
+                        </child>
+                        <child>
+                          <object class="GtkBox" id="folder_sort_mode_box">
+                            <property name="visible">True</property>
+                            <property name="can-focus">False</property>
+                            <property name="margin-top">4</property>
+                            <property name="spacing">6</property>
+                            <property name="has-tooltip">True</property>
+                            <signal name="query-tooltip" handler="on_help_show" object="help_folder_sort_mode" swapped="no"/>
+                            <signal name="leave-notify-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="visible">True</property>
+                                <property name="can-focus">False</property>
+                                <property name="label" translatable="yes">Folders in results:</property>
+                                <property name="xalign">0</property>
+                              </object>
+                              <packing>
+                                <property name="expand">False</property>
+                                <property name="fill">True</property>
+                                <property name="position">0</property>
+                              </packing>
+                            </child>
+                            <child>
+                              <object class="GtkComboBoxText" id="folder_sort_mode_combo">
+                                <property name="visible">True</property>
+                                <property name="can-focus">True</property>
+                                <property name="has-tooltip">True</property>
+                                <items>
+                                  <item id="first_when_ascending" translatable="yes">First when ascending, last when descending</item>
+                                  <item id="always_first" translatable="yes">Always first</item>
+                                  <item id="mixed" translatable="yes">Mixed with files</item>
+                                  <item id="mixed_size_date" translatable="yes">Mixed with files when sorting by size or date</item>
+                                </items>
+                                <signal name="focus-out-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                                <signal name="leave-notify-event" handler="on_help_reset" object="FsearchPreferencesDialog" swapped="no"/>
+                                <signal name="query-tooltip" handler="on_help_show" object="help_folder_sort_mode" swapped="no"/>
+                              </object>
+                              <packing>
+                                <property name="expand">True</property>
+                                <property name="fill">True</property>
+                                <property name="position">1</property>
+                              </packing>
+                            </child>
+                          </object>
+                          <packing>
+                            <property name="expand">False</property>
+                            <property name="fill">True</property>
+                            <property name="position">9</property>
                           </packing>
                         </child>
                       </object>
@@ -1512,6 +1616,74 @@ Type the full path of a folder here and click the button next to it to include t
                     <property name="name">index_add_path</property>
                     <property name="title">index_add_path</property>
                     <property name="position">41</property>
+                  </packing>
+                </child>
+                              <child>
+                  <object class="GtkLabel" id="help_keep_running">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="label" translatable="yes">&lt;b&gt;Keep running in the background:&lt;/b&gt;
+
+If enabled, closing the window only hides it. FSearch keeps the database loaded and up to date (for folders with monitoring enabled) and appears instantly the next time it is launched. Use Quit (Ctrl+Q) to stop it completely.</property>
+                    <property name="use-markup">True</property>
+                    <property name="wrap">True</property>
+                    <property name="selectable">True</property>
+                  </object>
+                  <packing>
+                    <property name="name">keep_running</property>
+                    <property name="title">keep_running</property>
+                    <property name="position">42</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="help_autostart">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="label" translatable="yes">&lt;b&gt;Start in the background when I log in:&lt;/b&gt;
+
+Adds FSearch to the programs that start when you log in. It starts without a window, so the database is loaded and up to date before you search for the first time.</property>
+                    <property name="use-markup">True</property>
+                    <property name="wrap">True</property>
+                    <property name="selectable">True</property>
+                  </object>
+                  <packing>
+                    <property name="name">autostart</property>
+                    <property name="title">autostart</property>
+                    <property name="position">43</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="help_size_date_descending">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="label" translatable="yes">&lt;b&gt;Sort size and date with largest / newest first:&lt;/b&gt;
+
+If enabled, the first click on the Size or Date Modified column sorts the largest or newest entries to the top, like in Everything. Click again for the opposite order.</property>
+                    <property name="use-markup">True</property>
+                    <property name="wrap">True</property>
+                    <property name="selectable">True</property>
+                  </object>
+                  <packing>
+                    <property name="name">size_date_descending</property>
+                    <property name="title">size_date_descending</property>
+                    <property name="position">44</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="help_folder_sort_mode">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="label" translatable="yes">&lt;b&gt;Folders in results:&lt;/b&gt;
+
+Where folders appear relative to files. With a mixed setting, sorting by size shows the largest folders and files together, so the folders that take up the most space are at the top. Type folder: in the search field to show only folders, or file: to show only files.</property>
+                    <property name="use-markup">True</property>
+                    <property name="wrap">True</property>
+                    <property name="selectable">True</property>
+                  </object>
+                  <packing>
+                    <property name="name">folder_sort_mode</property>
+                    <property name="title">folder_sort_mode</property>
+                    <property name="position">45</property>
                   </packing>
                 </child>
               </object>

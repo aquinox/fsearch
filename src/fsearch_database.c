@@ -1,6 +1,7 @@
 #define G_LOG_DOMAIN "fsearch-database"
 
 #include "fsearch_database.h"
+#include "fsearch_database_search_view.h"
 
 #include "fsearch_database_entry.h"
 #include "fsearch_database_entry_info.h"
@@ -1371,6 +1372,14 @@ fsearch_database_cancel_scan(FsearchDatabase *self) {
     if (self->scan_cancellable) {
         g_cancellable_cancel(self->scan_cancellable);
     }
+}
+
+void
+fsearch_database_set_folder_sort_mode(FsearchDatabase *self, FsearchFolderSortMode mode) {
+    g_return_if_fail(self);
+    // The mode is read atomically on every lookup. No lock needed (and taking the store lock here could
+    // block the UI while a long search or sort is running).
+    fsearch_database_search_view_set_folder_sort_mode(mode);
 }
 
 FsearchResult

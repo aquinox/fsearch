@@ -742,6 +742,21 @@ on_listview_sort(int sort_order, FsearchSortDirection sort_direction, gpointer u
 }
 
 static void
+apply_initial_sort_directions(FsearchListView *view, FsearchConfig *config) {
+    // Like Everything: the first click on Size or Date Modified shows the largest/newest entries first
+    const FsearchSortDirection direction = config->sort_size_and_date_descending_first
+                                             ? FSEARCH_SORT_DIRECTION_DESCENDING
+                                             : FSEARCH_SORT_DIRECTION_ASCENDING;
+    const int types[] = {DATABASE_INDEX_PROPERTY_SIZE, DATABASE_INDEX_PROPERTY_MODIFICATION_TIME};
+    for (uint32_t i = 0; i < G_N_ELEMENTS(types); ++i) {
+        FsearchListViewColumn *col = fsearch_list_view_get_first_column_for_type(view, types[i]);
+        if (col) {
+            fsearch_list_view_column_set_initial_sort_direction(col, direction);
+        }
+    }
+}
+
+static void
 add_columns(FsearchListView *view, FsearchConfig *config) {
     const bool restore = config->restore_column_config;
     FsearchListViewColumn *name_col = fsearch_list_view_column_new(DATABASE_INDEX_PROPERTY_NAME,
@@ -798,6 +813,7 @@ add_columns(FsearchListView *view, FsearchConfig *config) {
                                            "This sort order is not persistent, it will be reset when the search term "
                                            "changes."));
     fsearch_list_view_column_set_emblem(type_col, "emblem-important-symbolic", TRUE);
+    apply_initial_sort_directions(view, config);
 }
 
 static guint
@@ -1056,7 +1072,14 @@ on_search_entry_activate(GtkButton *widget, gpointer user_data) {
 static gboolean
 on_fsearch_window_delete_event(GtkWidget *widget, GdkEvent *event, gpointer user_data) {
     FsearchApplicationWindow *win = FSEARCH_APPLICATION_WINDOW(widget);
+    FsearchApplication *app = FSEARCH_APPLICATION_DEFAULT;
+    // Stores window size, column widths and sort order in the config
     fsearch_application_window_prepare_shutdown(win);
+    if (fsearch_application_should_hide_on_close(app, GTK_WINDOW(widget))) {
+        gtk_widget_hide(widget);
+        fsearch_application_window_hidden_to_background(app);
+        return TRUE;
+    }
     g_clear_pointer(&widget, gtk_widget_destroy);
     return TRUE;
 }
@@ -1376,6 +1399,7 @@ fsearch_application_window_update_listview_config(FsearchApplicationWindow *win)
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
     fsearch_list_view_set_single_click_activate(win->result_view->list_view, config->single_click_open);
     gtk_widget_set_has_tooltip(GTK_WIDGET(win->result_view->list_view), config->enable_list_tooltips);
+    apply_initial_sort_directions(win->result_view->list_view, config);
 
     redraw_listview(win);
 }

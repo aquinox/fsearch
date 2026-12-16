@@ -29,6 +29,8 @@ typedef struct {
     gboolean visible;
     PangoAlignment alignment;
     PangoEllipsizeMode ellipsize_mode;
+    // Direction used when the user switches the sort order to this column
+    FsearchSortDirection initial_sort_direction;
 
     GdkWindow *window;
 
@@ -112,6 +114,9 @@ fsearch_list_view_column_set_tooltip(FsearchListViewColumn *col, const char *too
 
 void
 fsearch_list_view_column_set_emblem(FsearchListViewColumn *col, const char *emblem_name, gboolean visible);
+
+void
+fsearch_list_view_column_set_initial_sort_direction(FsearchListViewColumn *col, FsearchSortDirection direction);
 
 void
 fsearch_list_view_remove_column(FsearchListView *view, FsearchListViewColumn *col);

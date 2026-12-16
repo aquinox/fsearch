@@ -5,6 +5,7 @@
 #include "fsearch_database_entry.h"
 #include "fsearch_database_index_properties.h"
 #include "fsearch_database_search_info.h"
+#include "fsearch_folder_sort_mode.h"
 #include "fsearch_query.h"
 #include "fsearch_sort_direction.h"
 
@@ -78,5 +79,12 @@ fsearch_database_search_view_get_entry_for_idx(FsearchDatabaseSearchView *view, 
 
 FsearchQuery *
 fsearch_database_search_view_get_query(FsearchDatabaseSearchView *view);
+
+// Where folders are placed relative to files (applies to all views)
+void
+fsearch_database_search_view_set_folder_sort_mode(FsearchFolderSortMode mode);
+
+FsearchFolderSortMode
+fsearch_database_search_view_get_folder_sort_mode(void);
 
 G_END_DECLS

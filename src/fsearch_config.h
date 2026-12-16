@@ -25,6 +25,7 @@
 #include "fsearch_database_exclude_manager.h"
 #include "fsearch_database_include_manager.h"
 #include "fsearch_filter_manager.h"
+#include "fsearch_folder_sort_mode.h"
 
 typedef struct _FsearchConfig FsearchConfig;
 
@@ -77,6 +78,12 @@ struct _FsearchConfig {
     bool action_after_file_open_mouse;
     bool exit_on_escape;
     bool show_indexing_status;
+    // Keep the application (and its database monitoring) alive when the last window gets closed
+    bool keep_running_in_background;
+    // Where folders end up relative to files in the result list
+    FsearchFolderSortMode folder_sort_mode;
+    // First click on a column header sorts size and date descending (largest/newest first)
+    bool sort_size_and_date_descending_first;
 
     // Warning Dialogs
     bool show_dialog_failed_opening;

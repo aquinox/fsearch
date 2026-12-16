@@ -1,5 +1,6 @@
 #include "fsearch_preferences_dialog.h"
 
+#include "fsearch_autostart.h"
 #include "fsearch_config.h"
 #include "fsearch_database_preferences_widget.h"
 #include "fsearch_filter_manager.h"
@@ -48,6 +49,10 @@ struct _FsearchPreferencesDialog {
     GtkToggleButton *action_after_file_open_keyboard;
     GtkToggleButton *action_after_file_open_mouse;
     GtkToggleButton *show_indexing_status_button;
+    GtkToggleButton *keep_running_button;
+    GtkToggleButton *autostart_button;
+    GtkToggleButton *size_date_descending_button;
+    GtkComboBox *folder_sort_mode_combo;
 
     // Search page
     GtkToggleButton *auto_search_in_path_button;
@@ -150,6 +155,19 @@ update_config(FsearchPreferencesDialog *self) {
     self->config->show_dialog_failed_opening = gtk_toggle_button_get_active(self->show_dialog_failed_opening);
 
     self->config->action_after_file_open = gtk_combo_box_get_active(self->action_after_file_open);
+    self->config->keep_running_in_background = gtk_toggle_button_get_active(self->keep_running_button);
+    self->config->sort_size_and_date_descending_first = gtk_toggle_button_get_active(self->size_date_descending_button);
+    self->config->folder_sort_mode = fsearch_folder_sort_mode_sanitize(
+        gtk_combo_box_get_active(self->folder_sort_mode_combo));
+
+    // Autostart lives outside the config file (it's an XDG autostart entry), so only touch it when it changed
+    const bool autostart = gtk_toggle_button_get_active(self->autostart_button);
+    if (autostart != fsearch_autostart_is_enabled()) {
+        g_autoptr(GError) error = NULL;
+        if (!fsearch_autostart_set_enabled(autostart, &error)) {
+            g_warning("[preferences] failed to update autostart entry: %s", error ? error->message : "unknown error");
+        }
+    }
 
     g_clear_pointer(&self->config->filters, fsearch_filter_manager_unref);
     self->config->filters = fsearch_filter_preferences_widget_get_filter_manager(self->filter_pref_widget);
@@ -263,6 +281,12 @@ fsearch_preferences_dialog_constructed(GObject *object) {
     gtk_toggle_button_set_active(self->show_dialog_failed_opening, self->config_old->show_dialog_failed_opening);
 
     gtk_combo_box_set_active(self->action_after_file_open, self->config_old->action_after_file_open);
+
+    gtk_toggle_button_set_active(self->keep_running_button, self->config_old->keep_running_in_background);
+    gtk_toggle_button_set_active(self->autostart_button, fsearch_autostart_is_enabled());
+    gtk_toggle_button_set_active(self->size_date_descending_button,
+                                 self->config_old->sort_size_and_date_descending_first);
+    gtk_combo_box_set_active(self->folder_sort_mode_combo, self->config_old->folder_sort_mode);
 }
 
 static void
@@ -310,6 +334,10 @@ fsearch_preferences_dialog_class_init(FsearchPreferencesDialogClass *klass) {
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, action_after_file_open_keyboard);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, action_after_file_open_mouse);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, show_indexing_status_button);
+    gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, keep_running_button);
+    gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, autostart_button);
+    gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, size_date_descending_button);
+    gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, folder_sort_mode_combo);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, auto_search_in_path_button);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, auto_match_case_button);
     gtk_widget_class_bind_template_child(widget_class, FsearchPreferencesDialog, search_as_you_type_button);

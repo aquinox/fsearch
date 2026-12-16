@@ -118,6 +118,9 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_INT(action_after_file_open, ACTION_AFTER_OPEN_NOTHING),
     CONF_BOOL(exit_on_escape, false),
     CONF_BOOL(show_indexing_status, true),
+    CONF_BOOL(keep_running_in_background, true),
+    CONF_INT(folder_sort_mode, FSEARCH_FOLDER_SORT_MODE_DEFAULT),
+    CONF_BOOL(sort_size_and_date_descending_first, true),
     CONF_BOOL(show_menubar, true),
     CONF_BOOL(show_statusbar, true),
     CONF_BOOL(show_filter, true),
@@ -617,6 +620,7 @@ config_load(FsearchConfig *config) {
         g_debug("[config] loading...");
         // Interface
         CONFIG_LOAD_SECTION(key_file, "Interface", INTERFACE_SECTION, config);
+        config->folder_sort_mode = fsearch_folder_sort_mode_sanitize(config->folder_sort_mode);
 
         // Warning Dialogs
         CONFIG_LOAD_SECTION(key_file, "Dialogs", DIALOG_SECTION, config);
@@ -835,7 +839,9 @@ config_cmp(FsearchConfig *c1, FsearchConfig *c2) {
         result.search_config_changed = true;
     }
     if (c1->highlight_search_terms != c2->highlight_search_terms || c1->show_listview_icons != c2->show_listview_icons
-        || c1->single_click_open != c2->single_click_open || c1->enable_list_tooltips != c2->enable_list_tooltips) {
+        || c1->single_click_open != c2->single_click_open || c1->enable_list_tooltips != c2->enable_list_tooltips
+        || c1->folder_sort_mode != c2->folder_sort_mode
+        || c1->sort_size_and_date_descending_first != c2->sort_size_and_date_descending_first) {
         result.listview_config_changed = true;
     }
 

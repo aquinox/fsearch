@@ -6,6 +6,7 @@
 #include "fsearch_database_info.h"
 #include "fsearch_database_search_info.h"
 #include "fsearch_database_work.h"
+#include "fsearch_folder_sort_mode.h"
 #include "fsearch_result.h"
 
 G_BEGIN_DECLS
@@ -45,6 +46,10 @@ fsearch_database_try_get_item_info(FsearchDatabase *self,
                                    uint32_t idx,
                                    FsearchDatabaseEntryInfoFlags flags,
                                    FsearchDatabaseEntryInfo **info_out);
+
+// Where folders are placed relative to files in all result lists. Takes effect on the next redraw/search.
+void
+fsearch_database_set_folder_sort_mode(FsearchDatabase *self, FsearchFolderSortMode mode);
 
 FsearchDatabase *
 fsearch_database_new(GFile *file,

@@ -56,6 +56,10 @@ struct _FsearchApplication {
     char *option_search_term;
     bool new_window;
     bool minimized;
+    // --background: start without showing a window (used for autostart)
+    bool background;
+    // Set while quitting, so closing the last window really ends the application
+    bool quitting;
 
     guint file_manager_watch_id;
     bool has_file_manager_on_bus;
@@ -186,6 +190,8 @@ action_about_activated(GSimpleAction *action, GVariant *parameter, gpointer app)
 
 static void
 action_quit_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
+    // Don't just hide the last window when running in the background, really quit
+    FSEARCH_APPLICATION(app)->quitting = true;
     // Close all open windows. This ensures that all refernces to the database will be dropped and the database
     // is properly finalized.
     GList *windows = gtk_application_get_windows(GTK_APPLICATION(app));
@@ -208,6 +214,7 @@ on_preferences_dialog_response(GtkDialog *dialog, gint response_id, gpointer use
         }
         self->config = new_config;
         config_save(self->config);
+        fsearch_database_set_folder_sort_mode(self->db, self->config->folder_sort_mode);
 
         if (config_diff.database_config_changed) {
             fsearch_database_cancel_scan(self->db);
@@ -458,6 +465,7 @@ fsearch_application_startup(GApplication *app) {
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
     self->db = fsearch_database_new(g_steal_pointer(&db_file), self->config->includes, self->config->excludes);
     self->db_state = FSEARCH_DATABASE_STATE_IDLE;
+    fsearch_database_set_folder_sort_mode(self->db, self->config->folder_sort_mode);
 
     g_signal_connect_object(self->db, "load-started", G_CALLBACK(on_database_load_started), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "load-finished", G_CALLBACK(on_database_load_finished), self, G_CONNECT_AFTER);
@@ -613,6 +621,15 @@ fsearch_application_activate(GApplication *app) {
 
     FsearchApplication *self = FSEARCH_APPLICATION(app);
 
+    if (self->background) {
+        // Started for the background (e.g. at login): keep the database loaded and monitored, but don't show
+        // anything. Launching FSearch again later presents this window instantly.
+        if (!get_first_application_window(self)) {
+            fsearch_application_window_new(self);
+        }
+        return;
+    }
+
     if (!self->new_window) {
         // If there's already a window make it visible
         FsearchApplicationWindow *window = get_first_application_window(FSEARCH_APPLICATION(app));
@@ -648,6 +665,10 @@ fsearch_application_command_line(GApplication *app, GApplicationCommandLine *cmd
         self->minimized = true;
     }
 
+    if (g_variant_dict_contains(dict, "background")) {
+        self->background = true;
+    }
+
     if (g_variant_dict_contains(dict, "preferences")) {
         g_action_group_activate_action(G_ACTION_GROUP(self), "preferences", g_variant_new_uint32(0));
         return 0;
@@ -667,6 +688,7 @@ fsearch_application_command_line(GApplication *app, GApplicationCommandLine *cmd
     g_application_activate(G_APPLICATION(self));
     self->new_window = false;
     self->minimized = false;
+    self->background = false;
 
     return G_APPLICATION_CLASS(fsearch_application_parent_class)->command_line(app, cmdline);
 }
@@ -807,6 +829,7 @@ fsearch_application_add_option_entries(FsearchApplication *self) {
     static const GOptionEntry main_entries[] = {
         {"new-window", 0, 0, G_OPTION_ARG_NONE, NULL, N_("Open a new application window")},
         {"minimized", 0, 0, G_OPTION_ARG_NONE, NULL, N_("Minimize the application window")},
+        {"background", 0, 0, G_OPTION_ARG_NONE, NULL, N_("Start without showing a window, keep the database up to date in the background")},
         {"preferences", 0, 0, G_OPTION_ARG_NONE, NULL, N_("Show the application preferences")},
         {"search", 's', 0, G_OPTION_ARG_STRING, NULL, N_("Set the search pattern"), "PATTERN"},
         {"update-database", 'u', 0, G_OPTION_ARG_NONE, NULL, N_("Update the database and exit")},
@@ -865,6 +888,54 @@ FsearchConfig *
 fsearch_application_get_config(FsearchApplication *self) {
     g_assert(FSEARCH_IS_APPLICATION(self));
     return self->config;
+}
+
+bool
+fsearch_application_should_hide_on_close(FsearchApplication *self, GtkWindow *closing_window) {
+    g_assert(FSEARCH_IS_APPLICATION(self));
+    if (self->quitting || !self->config || !self->config->keep_running_in_background) {
+        return false;
+    }
+    // Only the last visible window gets hidden, additional windows are closed as usual
+    for (GList *w = gtk_application_get_windows(GTK_APPLICATION(self)); w; w = w->next) {
+        GtkWindow *window = w->data;
+        if (window != closing_window && FSEARCH_IS_APPLICATION_WINDOW(window)
+            && gtk_widget_get_visible(GTK_WIDGET(window))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void
+show_background_hint_once(FsearchApplication *self) {
+    g_autofree gchar *state_dir = fsearch_file_utils_get_app_user_state_dir();
+    g_mkdir_with_parents(state_dir, 0700);
+    g_autofree gchar *state_file = g_build_filename(state_dir, "fsearch.ini", NULL);
+
+    g_autoptr(GKeyFile) key_file = g_key_file_new();
+    g_key_file_load_from_file(key_file, state_file, G_KEY_FILE_KEEP_COMMENTS, NULL);
+    if (g_key_file_get_boolean(key_file, "State", "background_hint_shown", NULL)) {
+        return;
+    }
+    g_key_file_set_boolean(key_file, "State", "background_hint_shown", TRUE);
+    g_key_file_save_to_file(key_file, state_file, NULL);
+
+    g_autoptr(GNotification) notification = g_notification_new(_("FSearch keeps running in the background"));
+    g_notification_set_body(notification,
+                            _("Your search database stays up to date and FSearch opens instantly next time. "
+                              "To stop it completely, use Quit (Ctrl+Q). You can change this in Preferences."));
+    g_application_send_notification(G_APPLICATION(self), "fsearch-background-hint", notification);
+}
+
+void
+fsearch_application_window_hidden_to_background(FsearchApplication *self) {
+    g_assert(FSEARCH_IS_APPLICATION(self));
+    // Nothing gets saved on exit while we keep running, so write config and database now
+    config_save(self->config);
+    g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_save();
+    fsearch_database_queue_work(self->db, work);
+    show_background_hint_once(self);
 }
 
 char *

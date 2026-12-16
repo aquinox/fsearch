@@ -274,7 +274,9 @@ include_append_row(GtkListStore *store,
 
 static gboolean
 on_include_append_new_row(GtkListStore *store, const char *path, GtkTreeIter *out_iter) {
-    return include_append_row(store, TRUE, path, FALSE, FALSE, FALSE, 0, out_iter);
+    // New folders are monitored by default, so the database stays up to date without rescans (like Everything).
+    // Monitoring implies a scan after launch, to pick up changes made while FSearch wasn't running.
+    return include_append_row(store, TRUE, path, FALSE, TRUE, TRUE, 0, out_iter);
 }
 
 static void

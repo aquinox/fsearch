@@ -8,6 +8,7 @@
 #include "fsearch_database_index_properties.h"
 #include "fsearch_database_search_info.h"
 #include "fsearch_database_sort.h"
+#include "fsearch_folder_sort_mode.h"
 #include "fsearch_query.h"
 #include "fsearch_query_match_data.h"
 #include "fsearch_selection.h"
@@ -84,12 +85,77 @@ search_view_get_num_folder_results(FsearchDatabaseSearchView *view) {
     return view && view->folder_chunks ? fsearch_database_chunked_array_get_num_entries(view->folder_chunks) : 0;
 }
 
-static uint32_t
-get_idx_for_sort_direction(uint32_t idx, uint32_t num_files, uint32_t num_folders, FsearchSortDirection sort_direction) {
-    if (sort_direction == FSEARCH_SORT_DIRECTION_DESCENDING) {
-        return num_folders + num_files - (idx + 1);
+// Process wide setting, set from the UI. All search views are only accessed with the index store lock held,
+// so reading it per lookup is enough to make a changed setting show up on the next redraw.
+static gint folder_sort_mode = FSEARCH_FOLDER_SORT_MODE_FIRST_WHEN_ASCENDING;
+
+void
+fsearch_database_search_view_set_folder_sort_mode(FsearchFolderSortMode mode) {
+    g_atomic_int_set(&folder_sort_mode, (gint)fsearch_folder_sort_mode_sanitize(mode));
+}
+
+FsearchFolderSortMode
+fsearch_database_search_view_get_folder_sort_mode(void) {
+    return (FsearchFolderSortMode)g_atomic_int_get(&folder_sort_mode);
+}
+
+// Returns the entry at position `k` (0-based) of the ascending merge of the folder and file results.
+// Both arrays are already sorted by view->chain, so instead of building the merged list we find the
+// k-th element of the two sorted arrays with a binary search: O(log n) comparisons, no extra memory and
+// nothing to invalidate when entries are added or removed. On equal keys folders come first.
+static FsearchDatabaseEntry *
+search_view_get_mixed_entry(FsearchDatabaseSearchView *view, uint32_t k, uint32_t num_folders, uint32_t num_files) {
+    FsearchDatabaseChunkedArray *folders = view->folder_chunks;
+    FsearchDatabaseChunkedArray *files = view->file_chunks;
+
+    // c = number of entries taken from the start of the merged list (k is the last one of them)
+    const uint32_t c = k + 1;
+    if (num_folders == 0) {
+        return c <= num_files ? fsearch_database_chunked_array_get_entry(files, k) : NULL;
     }
-    return idx;
+    if (num_files == 0) {
+        return c <= num_folders ? fsearch_database_chunked_array_get_entry(folders, k) : NULL;
+    }
+
+    g_autoptr(FsearchDatabaseEntryCompareContext) ctx = db_entry_compare_context_new(view->chain);
+
+    // i = number of folders among the first c entries, j = c - i the number of files.
+    // i is valid if no folder in front of the split belongs behind a file after it and vice versa.
+    // "Taking too few folders" is monotonic in i, so the smallest i where it stops being true is the split.
+    uint32_t lo = c > num_files ? c - num_files : 0;
+    uint32_t hi = MIN(c, num_folders);
+    while (lo < hi) {
+        const uint32_t i = lo + (hi - lo) / 2;
+        const uint32_t j = c - i;
+        FsearchDatabaseEntry *folder = fsearch_database_chunked_array_get_entry(folders, i);
+        FsearchDatabaseEntry *file = fsearch_database_chunked_array_get_entry(files, j - 1);
+        if (!folder || !file) {
+            return NULL;
+        }
+        if (db_entry_compare_entries_by_chain(&folder, &file, ctx) <= 0) {
+            // folders[i] sorts before files[j - 1], so it must be among the first c entries
+            lo = i + 1;
+        }
+        else {
+            hi = i;
+        }
+    }
+
+    const uint32_t i = lo;
+    const uint32_t j = c - i;
+    if (i == 0) {
+        return fsearch_database_chunked_array_get_entry(files, j - 1);
+    }
+    if (j == 0) {
+        return fsearch_database_chunked_array_get_entry(folders, i - 1);
+    }
+    // The k-th entry is whichever of the last taken folder and file comes later
+    FsearchDatabaseEntry *folder = fsearch_database_chunked_array_get_entry(folders, i - 1);
+    FsearchDatabaseEntry *file = fsearch_database_chunked_array_get_entry(files, j - 1);
+    if (!folder || !file) {
+        return NULL;
+    }
+    return db_entry_compare_entries_by_chain(&folder, &file, ctx) <= 0 ? file : folder;
 }
 
 FsearchDatabaseEntry *
@@ -102,9 +168,33 @@ fsearch_database_search_view_get_entry_for_idx(FsearchDatabaseSearchView *view, 
     }
     const uint32_t num_folders = search_view_get_num_folder_results(view);
     const uint32_t num_files = search_view_get_num_file_results(view);
+    const uint32_t num_total = num_folders + num_files;
+    if (idx >= num_total) {
+        return NULL;
+    }
 
-    idx = get_idx_for_sort_direction(idx, num_files, num_folders, view->sort_direction);
+    const bool descending = view->sort_direction == FSEARCH_SORT_DIRECTION_DESCENDING;
+    const FsearchFolderSortMode mode = fsearch_database_search_view_get_folder_sort_mode();
+    const FsearchDatabaseIndexProperty primary = view->chain.length > 0 ? view->chain.properties[0]
+                                                                        : DATABASE_INDEX_PROPERTY_NONE;
 
+    if (fsearch_folder_sort_mode_mixes(mode, primary)) {
+        return search_view_get_mixed_entry(view, descending ? num_total - 1 - idx : idx, num_folders, num_files);
+    }
+
+    if (mode == FSEARCH_FOLDER_SORT_MODE_ALWAYS_FIRST && descending) {
+        // Folders stay on top, each group is reversed on its own
+        if (idx < num_folders) {
+            return fsearch_database_chunked_array_get_entry(view->folder_chunks, num_folders - 1 - idx);
+        }
+        idx -= num_folders;
+        return fsearch_database_chunked_array_get_entry(view->file_chunks, num_files - 1 - idx);
+    }
+
+    // Classic order: [folders..., files...] ascending, the whole list reversed when descending
+    if (descending) {
+        idx = num_total - 1 - idx;
+    }
     if (idx < num_folders) {
         return fsearch_database_chunked_array_get_entry(view->folder_chunks, idx);
     }

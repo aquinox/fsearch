@@ -2124,7 +2124,7 @@ on_fsearch_list_view_header_button_clicked(GtkButton *button, gpointer user_data
             col->view->sort_func(col->type, !current_sort_direction, col->view->sort_func_data);
         }
         else {
-            col->view->sort_func(col->type, FSEARCH_SORT_DIRECTION_ASCENDING, col->view->sort_func_data);
+            col->view->sort_func(col->type, col->initial_sort_direction, col->view->sort_func_data);
         }
     }
     gtk_image_set_from_icon_name(GTK_IMAGE(col->arrow), "content-loading-symbolic", GTK_ICON_SIZE_BUTTON);
@@ -2392,7 +2392,14 @@ fsearch_list_view_column_new(int type,
     col->width = width;
     col->expand = expand;
     col->visible = visible;
+    col->initial_sort_direction = FSEARCH_SORT_DIRECTION_ASCENDING;
     col->ref_count = 1;
 
     return col;
+}
+
+void
+fsearch_list_view_column_set_initial_sort_direction(FsearchListViewColumn *col, FsearchSortDirection direction) {
+    g_return_if_fail(col);
+    col->initial_sort_direction = direction;
 }

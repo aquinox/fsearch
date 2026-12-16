@@ -53,6 +53,7 @@ libfsearch_core_sources = [
 libfsearch_ui_sources = [
     resources,
     'fsearch.c',
+    'fsearch_autostart.c',
     'fsearch_clipboard.c',
     'fsearch_database_preferences_widget.c',
     'fsearch_filter_editor.c',

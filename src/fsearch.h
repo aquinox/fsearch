@@ -56,6 +56,14 @@ fsearch_application_get_db(FsearchApplication *self);
 FsearchConfig *
 fsearch_application_get_config(FsearchApplication *self);
 
+// Whether closing `closing_window` should only hide it, so the application keeps running in the background
+bool
+fsearch_application_should_hide_on_close(FsearchApplication *self, GtkWindow *closing_window);
+
+// Called after the last window was hidden instead of closed
+void
+fsearch_application_window_hidden_to_background(FsearchApplication *self);
+
 char *
 fsearch_application_get_database_file_path(void);
 
