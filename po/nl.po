@@ -2373,8 +2373,8 @@ msgstr "Alle schijven koppelen"
 msgid "Mount all drives"
 msgstr "Alle schijven koppelen"
 
-msgid "Mount all external drives when FSearch starts"
-msgstr "Alle externe schijven koppelen als FSearch start"
+msgid "Mount all external drives when FSearch Everything starts"
+msgstr "Alle externe schijven koppelen als FSearch Everything start"
 
 msgid "All drives are mounted already"
 msgstr "Alle schijven zijn al gekoppeld"
@@ -2424,11 +2424,11 @@ msgstr "Kon %s niet aanmaken"
 msgid "Failed to remove %s"
 msgstr "Kon %s niet verwijderen"
 
-msgid "<b>Keep running in the background:</b>\n\nIf enabled, closing the window only hides it. FSearch keeps the database loaded and up to date (for folders with monitoring enabled) and appears instantly the next time it is launched. Use Quit (Ctrl+Q) to stop it completely."
-msgstr "<b>Op de achtergrond blijven draaien:</b>\n\nAls dit aan staat, verbergt het sluiten van het venster het alleen. FSearch houdt de database geladen en bijgewerkt (voor mappen waarbij monitoren aan staat) en verschijnt de volgende keer meteen. Gebruik Afsluiten (Ctrl+Q) om het helemaal te stoppen."
+msgid "<b>Keep running in the background:</b>\n\nIf enabled, closing the window only hides it. FSearch Everything keeps the database loaded and up to date (for folders with monitoring enabled) and appears instantly the next time it is launched. Use Quit (Ctrl+Q) to stop it completely."
+msgstr "<b>Op de achtergrond blijven draaien:</b>\n\nAls dit aan staat, verbergt het sluiten van het venster het alleen. FSearch Everything houdt de database geladen en bijgewerkt (voor mappen waarbij monitoren aan staat) en verschijnt de volgende keer meteen. Gebruik Afsluiten (Ctrl+Q) om het helemaal te stoppen."
 
-msgid "<b>Start in the background when I log in:</b>\n\nAdds FSearch to the programs that start when you log in. It starts without a window, so the database is loaded and up to date before you search for the first time."
-msgstr "<b>Op de achtergrond starten als ik inlog:</b>\n\nVoegt FSearch toe aan de programma's die starten als je inlogt. Het start zonder venster, zodat de database al geladen en bijgewerkt is voordat je voor het eerst zoekt."
+msgid "<b>Start in the background when I log in:</b>\n\nAdds FSearch Everything to the programs that start when you log in. It starts without a window, so the database is loaded and up to date before you search for the first time."
+msgstr "<b>Op de achtergrond starten als ik inlog:</b>\n\nVoegt FSearch Everything toe aan de programma's die starten als je inlogt. Het start zonder venster, zodat de database al geladen en bijgewerkt is voordat je voor het eerst zoekt."
 
 msgid "<b>Sort size and date with largest / newest first:</b>\n\nIf enabled, the first click on the Size or Date Modified column sorts the largest or newest entries to the top, like in Everything. Click again for the opposite order."
 msgstr "<b>Grootte en datum sorteren met grootste / nieuwste eerst:</b>\n\nAls dit aan staat, zet de eerste klik op de kolom Grootte of Aangepast op de grootste of nieuwste items bovenaan, net als in Everything. Klik nogmaals voor de omgekeerde volgorde."
@@ -2439,8 +2439,8 @@ msgstr "<b>Mappen in resultaten:</b>\n\nWaar mappen staan ten opzichte van besta
 msgid "<b>Quick rescans:</b>\n\nRescans after launch and on schedule only read the folders that changed since the previous scan; everything else is taken from the database. On large drives that takes seconds or minutes instead of hours.\n\nA file that was overwritten in place (same name, same folder) can keep its old size and date until the next full scan. Update Database always does a full scan. FAT and exFAT drives and network folders are always read in full."
 msgstr "<b>Snel herscannen:</b>\n\nHerscans na het opstarten en volgens schema lezen alleen de mappen die sinds de vorige scan veranderd zijn; de rest komt uit de database. Op grote schijven duurt dat seconden of minuten in plaats van uren.\n\nEen bestand dat ter plekke overschreven is (zelfde naam, zelfde map) kan zijn oude grootte en datum houden tot de volgende volledige scan. Databank bijwerken doet altijd een volledige scan. FAT- en exFAT-schijven en netwerkmappen worden altijd helemaal gelezen."
 
-msgid "<b>Mount all external drives when FSearch starts:</b>\n\nLinux mounts a USB drive when it gets plugged in, but drives that were already connected when the computer started stay unmounted until you open them in the file manager, and until then FSearch can't see them.\n\nWith this option FSearch mounts them itself when it starts, before it updates the database. Only external drives and memory cards get mounted, like when they're plugged in; internal disks and drives that need a password are left alone.\n\nTo mount them right now, use Mount All Drives in the menu."
-msgstr "<b>Alle externe schijven koppelen als FSearch start:</b>\n\nLinux koppelt een USB-schijf zodra je die aansluit, maar schijven die al aangesloten waren toen de computer startte, blijven ontkoppeld tot je ze opent in de bestandsbeheerder. Tot die tijd kan FSearch ze niet zien.\n\nMet deze optie koppelt FSearch ze zelf als het start, voordat het de database bijwerkt. Alleen externe schijven en geheugenkaarten worden gekoppeld, net als wanneer je ze aansluit; interne schijven en schijven die een wachtwoord nodig hebben, blijven ongemoeid.\n\nWil je ze nu meteen koppelen, gebruik dan Alle schijven koppelen in het menu."
+msgid "<b>Mount all external drives when FSearch Everything starts:</b>\n\nLinux mounts a USB drive when it gets plugged in, but drives that were already connected when the computer started stay unmounted until you open them in the file manager, and until then FSearch Everything can't see them.\n\nWith this option FSearch Everything mounts them itself when it starts, before it updates the database. Only external drives and memory cards get mounted, like when they're plugged in; internal disks and drives that need a password are left alone.\n\nTo mount them right now, use Mount All Drives in the menu."
+msgstr "<b>Alle externe schijven koppelen als FSearch Everything start:</b>\n\nLinux koppelt een USB-schijf zodra je die aansluit, maar schijven die al aangesloten waren toen de computer startte, blijven ontkoppeld tot je ze opent in de bestandsbeheerder. Tot die tijd kan FSearch Everything ze niet zien.\n\nMet deze optie koppelt FSearch Everything ze zelf als het start, voordat het de database bijwerkt. Alleen externe schijven en geheugenkaarten worden gekoppeld, net als wanneer je ze aansluit; interne schijven en schijven die een wachtwoord nodig hebben, blijven ongemoeid.\n\nWil je ze nu meteen koppelen, gebruik dan Alle schijven koppelen in het menu."
 
 msgid "A drive couldn't be mounted"
 msgid_plural "Some drives couldn't be mounted"

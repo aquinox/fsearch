@@ -214,7 +214,7 @@
                         </child>
                         <child>
                           <object class="GtkCheckButton" id="mount_drives_button">
-                            <property name="label" translatable="yes">Mount all external drives when FSearch starts</property>
+                            <property name="label" translatable="yes">Mount all external drives when FSearch Everything starts</property>
                             <property name="visible">True</property>
                             <property name="can-focus">True</property>
                             <property name="receives-default">False</property>
@@ -1844,7 +1844,7 @@ Type the full path of a folder here and click the button next to it to include t
                     <property name="can-focus">False</property>
                     <property name="label" translatable="yes">&lt;b&gt;Keep running in the background:&lt;/b&gt;
 
-If enabled, closing the window only hides it. FSearch keeps the database loaded and up to date (for folders with monitoring enabled) and appears instantly the next time it is launched. Use Quit (Ctrl+Q) to stop it completely.</property>
+If enabled, closing the window only hides it. FSearch Everything keeps the database loaded and up to date (for folders with monitoring enabled) and appears instantly the next time it is launched. Use Quit (Ctrl+Q) to stop it completely.</property>
                     <property name="use-markup">True</property>
                     <property name="wrap">True</property>
                     <property name="selectable">True</property>
@@ -1861,7 +1861,7 @@ If enabled, closing the window only hides it. FSearch keeps the database loaded 
                     <property name="can-focus">False</property>
                     <property name="label" translatable="yes">&lt;b&gt;Start in the background when I log in:&lt;/b&gt;
 
-Adds FSearch to the programs that start when you log in. It starts without a window, so the database is loaded and up to date before you search for the first time.</property>
+Adds FSearch Everything to the programs that start when you log in. It starts without a window, so the database is loaded and up to date before you search for the first time.</property>
                     <property name="use-markup">True</property>
                     <property name="wrap">True</property>
                     <property name="selectable">True</property>
@@ -1929,11 +1929,11 @@ A file that was overwritten in place (same name, same folder) can keep its old s
                   <object class="GtkLabel" id="help_mount_drives">
                     <property name="visible">True</property>
                     <property name="can-focus">False</property>
-                    <property name="label" translatable="yes">&lt;b&gt;Mount all external drives when FSearch starts:&lt;/b&gt;
+                    <property name="label" translatable="yes">&lt;b&gt;Mount all external drives when FSearch Everything starts:&lt;/b&gt;
 
-Linux mounts a USB drive when it gets plugged in, but drives that were already connected when the computer started stay unmounted until you open them in the file manager, and until then FSearch can't see them.
+Linux mounts a USB drive when it gets plugged in, but drives that were already connected when the computer started stay unmounted until you open them in the file manager, and until then FSearch Everything can't see them.
 
-With this option FSearch mounts them itself when it starts, before it updates the database. Only external drives and memory cards get mounted, like when they're plugged in; internal disks and drives that need a password are left alone.
+With this option FSearch Everything mounts them itself when it starts, before it updates the database. Only external drives and memory cards get mounted, like when they're plugged in; internal disks and drives that need a password are left alone.
 
 To mount them right now, use Mount All Drives in the menu.</property>
                     <property name="use-markup">True</property>
