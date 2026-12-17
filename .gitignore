@@ -145,6 +145,10 @@ po/stamp-it
 /data/io.github.cboxdoerfer.FSearch.metainfo.xml
 /debian/.debhelper/
 /debian/fsearch/
+/debian/fsearch-everything/
+/debian/*.substvars
+/debian/*.debhelper.log
+/debian/debhelper-build-stamp
 /debian/fsearch-trunk/
 /debian/files
 /config.guess.dh-orig

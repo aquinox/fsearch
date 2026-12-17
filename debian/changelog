@@ -1,3 +1,20 @@
+fsearch-everything (0.3+aquinox8) noble; urgency=medium
+
+  * New name: FSearch Everything, so it isn't mistaken for FSearch. It is
+    based on FSearch by Christian Boxdörfer and not made or supported by him;
+    the About window, the man page and the package description say so first.
+  * Own program (fsearch-everything), icon, desktop entry, settings, database
+    and thumbnail folders, so it can be installed next to FSearch.
+  * On its first start it imports FSearch's settings, database and recent
+    searches, and moves the thumbnails and the login entry of earlier aquinox
+    builds.
+  * Replaces the earlier aquinox builds of the fsearch package; the official
+    FSearch packages are left alone.
+  * Help > Online: bug reports go to FSearch Everything, with links to FSearch
+    and to donations for its author.
+
+ -- aquinox <20802581+aquinox@users.noreply.github.com>  Thu, 17 Dec 2026 18:30:00 +0100
+
 fsearch (1:0.3+aquinox7) noble; urgency=medium
 
   * Thumbnail view: button next to the filter, View menu, Ctrl+Shift+1...4

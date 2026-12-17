@@ -1,4 +1,4 @@
-Source: fsearch
+Source: fsearch-everything
 Section: utils
 Priority: optional
 Maintainer: aquinox <20802581+aquinox@users.noreply.github.com>
@@ -19,25 +19,29 @@ Build-Depends:
     pkgconf,
     debhelper (>=13),
 Standards-Version: 4.7.3
-Homepage: https://cboxdoerfer.github.io/fsearch/
+Homepage: https://github.com/aquinox/fsearch-everything
 
-Package: fsearch
+Package: fsearch-everything
 Architecture: any
-Replaces: fsearch-trunk
-Breaks: fsearch-trunk
 Depends: ${shlibs:Depends}, ${misc:Depends}
 Recommends: ffmpegthumbnailer, librsvg2-common, webp-pixbuf-loader
 Suggests: heif-gdk-pixbuf
-Description: A fast graphical file search utility (unofficial aquinox build)
-    FSearch is a fast file search utility, based on GTK3.
-    It supports regular expressions, wildcards, fast sorting,
-    instant results with millions of files and more.
+Conflicts: fsearch (>= 1:0)
+Replaces: fsearch (>= 1:0)
+Description: Fast file search based on FSearch, with thumbnails and Everything's syntax
+    FSearch Everything is based on FSearch by Christian Boxdörfer, a fast file
+    search utility for GTK3 that finds files and folders by name as you type,
+    with regular expressions, wildcards and filters.
     .
-    This is an unofficial build of the FSearch development version by
-    aquinox, not by the FSearch author. It adds a thumbnail view (also for
-    camera RAW files and videos), Everything's search syntax, recent searches
-    and undo in the search field, quick rescans of large drives, mounting all
-    external drives, sorting folders and files together (largest folders
-    first when sorting by size), running in the background, parallel
-    scanning, dragging results into other applications and Ctrl+C from the
-    search field.
+    It adds what users of Everything (voidtools) on Windows tend to miss: a
+    thumbnail view (also for camera RAW files and videos), Everything's search
+    syntax, recent searches and undo in the search field, quick rescans of
+    large drives, mounting all external drives, sorting folders and files
+    together (largest folders first when sorting by size), running in the
+    background, parallel scanning, dragging results into other applications
+    and Ctrl+C from the search field.
+    .
+    FSearch Everything is not made or supported by the FSearch author. It can
+    be installed next to FSearch and imports FSearch's settings and database
+    on its first start. It replaces the earlier unofficial "fsearch" builds by
+    aquinox (versions 1:0.3+aquinox1 to 7).
