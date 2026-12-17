@@ -1,3 +1,18 @@
+fsearch-everything (0.3+aquinox9) noble; urgency=medium
+
+  * Thumbnails of JPEG photos (and of the JPEG previews in camera RAW files)
+    are made by a small helper program, fsearch-everything-jpeg-helper,
+    that locks itself down with seccomp first: it can't open files, start
+    programs or use the network, so a malicious JPEG can't reach your files.
+  * It reads big photos at 1/8 to 8/8 of their size, whichever is enough for
+    the thumbnail. On Ubuntu 26.04 and Linux Mint 27 that makes thumbnails of
+    camera photos about six times faster than with the system's image
+    library (glycin).
+  * A helper that crashes or takes longer than 10 seconds is replaced; the
+    file then gets its icon instead of a thumbnail.
+
+ -- aquinox <20802581+aquinox@users.noreply.github.com>  Thu, 17 Dec 2026 21:00:00 +0100
+
 fsearch-everything (0.3+aquinox8) noble; urgency=medium
 
   * New name: FSearch Everything, so it isn't mistaken for FSearch. It is

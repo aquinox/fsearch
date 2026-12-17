@@ -58,6 +58,11 @@ The code is on the `aquinox` branch; `master` follows FSearch.
   the file), and videos (with `ffmpegthumbnailer` installed, also Insta360/GoPro/DJI files). The file's icon is shown
   until its thumbnail is ready. Thumbnails are kept in `~/.cache/fsearch-everything/thumbnails`; Preferences > Interface can
   remove the ones not viewed for a number of days and clear them all.
+- **JPEGs in a locked-down helper:** JPEG photos, and the JPEG previews in RAW files, are read by a small helper
+  program that locks itself down with seccomp before it reads anything. It can't open files, start programs or use the
+  network, so a JPEG made to exploit a bug in the decoder can't reach your files, even though thumbnails get made for
+  files you never opened. It reads big photos at a reduced size (1/8 to 8/8, whatever the thumbnail needs), which keeps
+  them fast: on Ubuntu 26.04 / Linux Mint 27 about six times faster than through the system's image library.
 - **Recent searches and undo:** click the magnifying glass in the search field (or press Alt+Down) for your last
   searches; Ctrl+Z / Ctrl+Y undo and redo changes in the search field, a word at a time. How many searches are kept
   is set under Preferences > Search (0 keeps none).
