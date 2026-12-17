@@ -1,1 +1,1 @@
-i18n.gettext('fsearch', preset: 'glib')
+i18n.gettext('fsearch-everything', preset: 'glib')

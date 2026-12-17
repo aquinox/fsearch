@@ -1,5 +1,9 @@
 #define G_LOG_DOMAIN "fsearch-thumbnail-utils"
 
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
 #include "fsearch_thumbnail_utils.h"
 
 #include <errno.h>
@@ -784,7 +788,7 @@ fsearch_thumbnail_file_save(GdkPixbuf *pixbuf, const char *thumbnail_path, const
                          "tEXt::Thumb::MTime",
                          mtime_text,
                          "tEXt::Software",
-                         "FSearch",
+                         PACKAGE_NAME,
                          NULL)) {
         g_unlink(temp_path);
         return false;

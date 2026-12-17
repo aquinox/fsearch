@@ -2533,3 +2533,24 @@ msgstr "Ze worden opnieuw gemaakt als je de foto's en video's weer bekijkt, wat 
 
 msgid "Clear"
 msgstr "Wissen"
+
+msgid "Online"
+msgstr "Online"
+
+msgid "FSearch by Christian Boxdörfer"
+msgstr "FSearch van Christian Boxdörfer"
+
+msgid "Donate to the FSearch Author"
+msgstr "De maker van FSearch steunen"
+
+msgid "Based on FSearch by Christian Boxdörfer, with thumbnails, Everything's search syntax and quick rescans added. Not made or supported by the FSearch author."
+msgstr "Gebaseerd op FSearch van Christian Boxdörfer, aangevuld met miniaturen, de zoeksyntaxis van Everything en snel herscannen. Niet gemaakt of ondersteund door de maker van FSearch."
+
+msgid "FSearch Everything keeps running in the background"
+msgstr "FSearch Everything blijft op de achtergrond draaien"
+
+msgid "Your search database stays up to date and FSearch Everything opens instantly next time. To stop it completely, use Quit (Ctrl+Q). You can change this in Preferences."
+msgstr "Je zoekdatabase blijft bijgewerkt en FSearch Everything opent de volgende keer meteen. Helemaal stoppen doe je met Afsluiten (Ctrl+Q). Je kunt dit wijzigen in Voorkeuren."
+
+msgid "Fast file search with thumbnails and Everything's search syntax, based on FSearch"
+msgstr "Snel bestanden zoeken met miniaturen en de zoeksyntaxis van Everything, gebaseerd op FSearch"

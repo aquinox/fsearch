@@ -1,5 +1,9 @@
 #define G_LOG_DOMAIN "fsearch-thumbnail-cache"
 
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
 #include "fsearch_thumbnail_cache.h"
 #include "fsearch_thumbnail_utils.h"
 
@@ -13,7 +17,7 @@ static const char *cache_folders[] = {"normal", "large", "x-large", "xx-large", 
 
 char *
 fsearch_thumbnail_cache_get_dir(void) {
-    return g_build_filename(g_get_user_cache_dir(), "fsearch", "thumbnails", NULL);
+    return g_build_filename(g_get_user_cache_dir(), APP_FOLDER_NAME, "thumbnails", NULL);
 }
 
 char *

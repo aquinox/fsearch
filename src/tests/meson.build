@@ -16,6 +16,7 @@ test_drives = executable('test_drives', 'test_drives.c', dependencies : libfsear
 test_query_everything = executable('test_query_everything', 'test_query_everything.c', dependencies : libfsearch_core_dep)
 test_search_history = executable('test_search_history', 'test_search_history.c', dependencies : libfsearch_core_dep)
 test_thumbnails = executable('test_thumbnails', 'test_thumbnails.c', dependencies : libfsearch_thumbnail_dep)
+test_migration = executable('test_migration', 'test_migration.c', dependencies : libfsearch_core_dep)
 
 test('test_database',
      test_database,
@@ -146,4 +147,11 @@ test('test_thumbnails',
          'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
      ],
      timeout : 120,
+)
+test('test_migration',
+     test_migration,
+     env : [
+         'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
+         'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
+     ],
 )

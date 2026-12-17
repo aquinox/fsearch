@@ -47,6 +47,8 @@ libfsearch_core_sources = [
     'fsearch_query_tree.c',
     'fsearch_selection.c',
     'fsearch_search_history.c',
+    'fsearch_autostart.c',
+    'fsearch_migration.c',
     'fsearch_size_utils.c',
     'fsearch_string_utils.c',
     'fsearch_time_utils.c',
@@ -57,7 +59,6 @@ libfsearch_core_sources = [
 libfsearch_ui_sources = [
     resources,
     'fsearch.c',
-    'fsearch_autostart.c',
     'fsearch_clipboard.c',
     'fsearch_database_preferences_widget.c',
     'fsearch_filter_editor.c',
@@ -168,7 +169,7 @@ libfsearch_dep = declare_dependency(
     sources: resources
 )
 
-fsearch = executable('fsearch', 'main.c',
+fsearch = executable('fsearch-everything', 'main.c',
     include_directories: fsearch_include_dirs,
     dependencies: libfsearch_dep,
     install: true,

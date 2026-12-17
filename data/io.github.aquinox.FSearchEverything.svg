@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- FSearch Everything: a magnifying glass over a grid of thumbnails -->
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a8ef0"/>
+      <stop offset="1" stop-color="#1d63c9"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#background)"/>
+  <rect x="38" y="36" width="14" height="14" rx="3" fill="#ffffff"/>
+  <rect x="56" y="36" width="14" height="14" rx="3" fill="#ffffff"/>
+  <rect x="38" y="54" width="14" height="14" rx="3" fill="#ffffff"/>
+  <rect x="56" y="54" width="14" height="14" rx="3" fill="#ffffff"/>
+  <circle cx="54" cy="52" r="29" fill="none" stroke="#ffffff" stroke-width="8"/>
+  <path d="M76 74 L98 96" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round"/>
+</svg>

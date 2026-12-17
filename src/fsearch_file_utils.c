@@ -18,6 +18,10 @@
 
 #define G_LOG_DOMAIN "fsearch-utils"
 
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
 #include "fsearch_file_utils.h"
 #include "fsearch_string_utils.h"
 
@@ -35,7 +39,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-const char *data_folder_name = "fsearch";
+const char *data_folder_name = APP_FOLDER_NAME;
 
 #if !defined(__MACH__)
 static void

@@ -1,0 +1,15 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=FSearch Everything
+Comment=Fast file search with thumbnails and Everything's search syntax, based on FSearch
+Icon=@app_id@
+TryExec=fsearch-everything
+Exec=fsearch-everything
+Categories=GTK;Utility;
+Keywords=search;fsearch;files;folders;music;video;documents;find;tool;everything;thumbnails;photos;raw;
+StartupNotify=true
+GenericName=File Search Utility
+PrefersNonDefaultGPU=false
+SingleMainWindow=false
+X-Purism-FormFactor=Workstation;

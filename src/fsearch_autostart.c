@@ -1,5 +1,9 @@
 #define G_LOG_DOMAIN "fsearch-autostart"
 
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
 #include "fsearch_autostart.h"
 
 #include <errno.h>
@@ -8,7 +12,7 @@
 #include <glib/gstdio.h>
 #include <string.h>
 
-#define FSEARCH_AUTOSTART_APP_ID "io.github.cboxdoerfer.FSearch"
+#define FSEARCH_AUTOSTART_APP_ID APP_ID
 
 static char *
 autostart_file_path(void) {
@@ -20,9 +24,9 @@ autostart_exec_line(void) {
     if (g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS)) {
         return g_strdup("flatpak run " FSEARCH_AUTOSTART_APP_ID " --background");
     }
-    g_autofree char *binary = g_find_program_in_path("fsearch");
+    g_autofree char *binary = g_find_program_in_path(APP_BINARY_NAME);
     if (!binary) {
-        return g_strdup("fsearch --background");
+        return g_strdup(APP_BINARY_NAME " --background");
     }
     // The desktop entry spec only knows double quotes, and only needs them for reserved characters
     if (!strpbrk(binary, " \t\n\"'\\><~|&;$*?#()`")) {
@@ -81,11 +85,11 @@ fsearch_autostart_set_enabled(bool enabled, GError **error) {
     g_autoptr(GKeyFile) key_file = g_key_file_new();
     const char *group = G_KEY_FILE_DESKTOP_GROUP;
     g_key_file_set_string(key_file, group, G_KEY_FILE_DESKTOP_KEY_TYPE, G_KEY_FILE_DESKTOP_TYPE_APPLICATION);
-    g_key_file_set_string(key_file, group, G_KEY_FILE_DESKTOP_KEY_NAME, "FSearch");
+    g_key_file_set_string(key_file, group, G_KEY_FILE_DESKTOP_KEY_NAME, PACKAGE_NAME);
     g_key_file_set_string(key_file,
                           group,
                           G_KEY_FILE_DESKTOP_KEY_COMMENT,
-                          "Keeps the FSearch database up to date in the background");
+                          "Keeps the " PACKAGE_NAME " database up to date in the background");
     g_key_file_set_string(key_file, group, G_KEY_FILE_DESKTOP_KEY_EXEC, exec);
     g_key_file_set_string(key_file, group, G_KEY_FILE_DESKTOP_KEY_ICON, FSEARCH_AUTOSTART_APP_ID);
     g_key_file_set_boolean(key_file, group, G_KEY_FILE_DESKTOP_KEY_TERMINAL, FALSE);

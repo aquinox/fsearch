@@ -18,6 +18,10 @@
 
 #define G_LOG_DOMAIN "fsearch-config"
 
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
 #include "fsearch_config.h"
 
 #include "fsearch_database_exclude.h"
@@ -210,7 +214,7 @@ static const FsearchKeyData EXCLUDE_KEYS[] = {
 };
 
 static const char *config_file_name = "fsearch.conf";
-static const char *config_folder_name = "fsearch";
+static const char *config_folder_name = APP_FOLDER_NAME;
 
 void
 config_build_dir(char *path, size_t len) {

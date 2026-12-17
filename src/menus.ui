@@ -218,31 +218,34 @@
             <attribute name="label" translatable="yes">_Help</attribute>
             <section>
                 <submenu>
-                    <attribute name="label" translatable="yes">FSearch Online</attribute>
-                    <submenu>
-                        <attribute name="label" translatable="yes">Donate</attribute>
+                    <attribute name="label" translatable="yes">Online</attribute>
+                    <section>
                         <item>
-                            <attribute name="label" translatable="yes">GitHub Sponsors</attribute>
-                            <attribute name="action">app.donate_github</attribute>
+                            <attribute name="label" translatable="yes">Bug Reports and Feature Requests</attribute>
+                            <attribute name="action">app.bug_report</attribute>
+                        </item>
+                    </section>
+                    <section>
+                        <item>
+                            <attribute name="label" translatable="yes">FSearch by Christian Boxdörfer</attribute>
+                            <attribute name="action">app.original_website</attribute>
                         </item>
                         <item>
-                            <attribute name="label" translatable="yes">PayPal</attribute>
-                            <attribute name="action">app.donate_paypal</attribute>
+                            <attribute name="label" translatable="yes">Help</attribute>
+                            <attribute name="action">app.online_help</attribute>
                         </item>
-                    </submenu>
-                    <item>
-                        <attribute name="label" translatable="yes">Forum</attribute>
-                        <attribute name="action">app.forum</attribute>
-                    </item>
-                    <item>
-                        <attribute name="label" translatable="yes">Bug Reports and Feature Requests</attribute>
-                        <attribute name="action">app.bug_report</attribute>
-                    </item>
-                    <item>
-                        <attribute name="label" translatable="yes">Help</attribute>
-                        <attribute name="action">app.online_help</attribute>
-                        <attribute name="icon">help-browser</attribute>
-                    </item>
+                        <submenu>
+                            <attribute name="label" translatable="yes">Donate to the FSearch Author</attribute>
+                            <item>
+                                <attribute name="label" translatable="yes">GitHub Sponsors</attribute>
+                                <attribute name="action">app.donate_github</attribute>
+                            </item>
+                            <item>
+                                <attribute name="label" translatable="yes">PayPal</attribute>
+                                <attribute name="action">app.donate_paypal</attribute>
+                            </item>
+                        </submenu>
+                    </section>
                 </submenu>
                 <item>
                     <attribute name="label" translatable="yes">Help</attribute>

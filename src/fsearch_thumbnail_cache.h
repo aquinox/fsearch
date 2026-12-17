@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// FSearch's own thumbnails: ~/.cache/fsearch/thumbnails
+// FSearch Everything's own thumbnails: ~/.cache/fsearch-everything/thumbnails
 char *
 fsearch_thumbnail_cache_get_dir(void);
 

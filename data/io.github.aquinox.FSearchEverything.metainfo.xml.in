@@ -1,46 +1,30 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Copyright 2026 Christian Boxdörfer <christian.boxdoerfer@posteo.de> -->
+<!-- Copyright 2026 Christian Boxdörfer <christian.boxdoerfer@posteo.de> (FSearch), aquinox (FSearch Everything) -->
 <component type="desktop-application">
-    <id>io.github.cboxdoerfer.FSearch</id>
+    <id>io.github.aquinox.FSearchEverything</id>
     <metadata_license>CC-BY-SA-4.0</metadata_license>
     <project_license>GPL-2.0-or-later</project_license>
-    <name translate="no">FSearch</name>
-    <summary>A graphical file search application</summary>
+    <name translate="no">FSearch Everything</name>
+    <summary>Fast file search with thumbnails, based on FSearch</summary>
     <description>
         <p>
-            FSearch helps you to find files and folders as easy and fast as possible.
-            Just type a few letters and search results will appear almost instantly.
-        </p>
-        <p>
-            There are a lot of features which make searching as efficient and powerful
-            as possible. Such as:
+            FSearch Everything is based on FSearch by Christian Boxdörfer. It adds what users of
+            Everything (voidtools) on Windows tend to miss, and is not made or supported by the
+            FSearch author.
         </p>
         <ul>
-            <li>Ignore case (e.g. searching for "<code>fsearch</code>" will match "FSearch" as well)</li>
-            <li>Regular expressions</li>
-            <li>Wildcard support</li>
-            <li>Filter support (e.g. only search for audio files)</li>
-            <li>Exclude certain files and folders</li>
-            <li>Fast sort by name, path, size, modification time and extension</li>
+            <li>A thumbnail view, also for camera RAW files and videos</li>
+            <li>Everything's search syntax, such as "*.jpg date:2025"</li>
+            <li>Quick rescans that only read the folders that changed</li>
+            <li>Mounting all external drives with one click</li>
+            <li>Folders and files sorted together by size or date</li>
+            <li>Recent searches and undo in the search field</li>
         </ul>
         <p>
-            <em>Note:</em> Due to Flatpak's sandboxing, FSearch can't find every file on your system.
+            Like FSearch, it finds files and folders by name as you type, with regular expressions,
+            wildcards and filters.
         </p>
     </description>
-    <screenshots>
-        <screenshot type="default">
-            <image type="source" width="848" height="477">
-                https://raw.githubusercontent.com/cboxdoerfer/fsearch/master/data/screenshots/02-main_window_menubar.png
-            </image>
-            <caption>The default UI layout</caption>
-        </screenshot>
-        <screenshot>
-            <image type="source" width="848" height="477">
-                https://raw.githubusercontent.com/cboxdoerfer/fsearch/master/data/screenshots/01-main_window_headerbar.png
-            </image>
-            <caption>A layout more closely following GNOME HIGs</caption>
-        </screenshot>
-    </screenshots>
     <categories>
         <category>Utility</category>
         <category>GTK</category>
@@ -50,39 +34,31 @@
         <keyword>fsearch</keyword>
         <keyword>files</keyword>
         <keyword>folders</keyword>
-        <keyword>music</keyword>
-        <keyword>video</keyword>
-        <keyword>documents</keyword>
         <keyword>find</keyword>
-        <keyword>tool</keyword>
         <keyword>everything</keyword>
+        <keyword>thumbnails</keyword>
     </keywords>
     <supports>
         <control>pointing</control>
         <control>keyboard</control>
     </supports>
-    <url type="homepage">https://github.com/cboxdoerfer/fsearch</url>
-    <url type="bugtracker">https://github.com/cboxdoerfer/fsearch/issues</url>
-    <url type="donation">https://github.com/sponsors/cboxdoerfer</url>
-    <url type="help">https://github.com/cboxdoerfer/fsearch/wiki</url>
-    <url type="translate">https://hosted.weblate.org/projects/fsearch/</url>
-    <url type="vcs-browser">https://github.com/cboxdoerfer/fsearch</url>
-    <url type="contribute">https://github.com/cboxdoerfer/fsearch/blob/master/CONTRIBUTING.md</url>
-    <url type="contact">https://github.com/cboxdoerfer</url>
-    <developer id="io.github.cboxdoerfer">
-      <name translate="no">Christian Boxdörfer</name>
+    <url type="homepage">https://github.com/aquinox/fsearch-everything</url>
+    <url type="bugtracker">https://github.com/aquinox/fsearch-everything/issues</url>
+    <url type="vcs-browser">https://github.com/aquinox/fsearch-everything</url>
+    <developer id="io.github.aquinox">
+      <name translate="no">aquinox</name>
     </developer>
-    <!-- Kept for appstreamcli < 1.0 (e.g. Ubuntu 20.04/22.04 PPA builds), which doesn't know <developer>. -->
     <!-- Translators: please do NOT translate this. -->
-    <developer_name>Christian Boxdörfer</developer_name>
-    <update_contact>christian.boxdoerfer_at_posteo.de</update_contact>
-    <translation type="gettext">fsearch</translation>
+    <developer_name>aquinox</developer_name>
+    <translation type="gettext">fsearch-everything</translation>
     <content_rating type="oars-1.1" />
-    <launchable type="desktop-id">io.github.cboxdoerfer.FSearch.desktop</launchable>
-    <custom>
-        <value key="Purism::form_factor">workstation</value>
-    </custom>
+    <launchable type="desktop-id">io.github.aquinox.FSearchEverything.desktop</launchable>
     <releases>
+        <release date="2026-12-17" version="0.3+aquinox8">
+            <description>
+                <p>First release as FSearch Everything (before: an unofficial FSearch build)</p>
+            </description>
+        </release>
         <release date="2026-07-11" version="0.3">
             <description>
                 <ul>

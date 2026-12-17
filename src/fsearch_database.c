@@ -385,7 +385,7 @@ database_get_info(FsearchDatabase *self) {
 
 static GFile *
 database_get_file_default() {
-    return g_file_new_build_filename(g_get_user_data_dir(), "fsearch", "fsearch.db", NULL);
+    return g_file_new_build_filename(g_get_user_data_dir(), APP_FOLDER_NAME, "fsearch.db", NULL);
 }
 
 static FsearchResult

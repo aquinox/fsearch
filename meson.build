@@ -1,5 +1,5 @@
 project(
-  'fsearch',
+  'fsearch-everything',
   'c',
   version : '0.3',
   meson_version : '>= 0.45.0',
@@ -8,7 +8,7 @@ project(
     'channel=other',
   ],
 )
-app_id = 'io.github.cboxdoerfer.FSearch'
+app_id = 'io.github.aquinox.FSearchEverything'
 
 gnome = import('gnome')
 i18n = import('i18n')
@@ -81,11 +81,20 @@ config_h.set('HAVE_INOTIFY', have_inotify)
 config_h.set_quoted('APP_ID', app_id)
 config_h.set_quoted('PACKAGE_VERSION', meson.project_version())
 config_h.set_quoted('VERSION', meson.project_version())
-config_h.set_quoted('GETTEXT_PACKAGE', 'fsearch')
+config_h.set_quoted('GETTEXT_PACKAGE', 'fsearch-everything')
 config_h.set_quoted('LOCALEDIR', join_paths(get_option('prefix'), get_option('localedir')))
-config_h.set_quoted('PACKAGE_WEBSITE', 'https://github.com/cboxdoerfer/fsearch')
+config_h.set_quoted('PACKAGE_WEBSITE', 'https://github.com/aquinox/fsearch-everything')
+# FSearch Everything is based on FSearch by Christian Boxdörfer
+config_h.set_quoted('ORIGINAL_WEBSITE', 'https://github.com/cboxdoerfer/fsearch')
+# Folder name in ~/.config, ~/.local/share, ~/.local/state and ~/.cache
+config_h.set_quoted('APP_FOLDER_NAME', 'fsearch-everything')
+config_h.set_quoted('APP_BINARY_NAME', 'fsearch-everything')
+config_h.set_quoted('APP_DBUS_PATH', '/io/github/aquinox/FSearchEverything')
+# Where FSearch keeps its settings and database, taken over on the first start
+config_h.set_quoted('FSEARCH_FOLDER_NAME', 'fsearch')
+config_h.set_quoted('FSEARCH_APP_ID', 'io.github.cboxdoerfer.FSearch')
 config_h.set_quoted('PACKAGE_ICON_NAME', app_id)
-config_h.set_quoted('PACKAGE_NAME', 'FSearch')
+config_h.set_quoted('PACKAGE_NAME', 'FSearch Everything')
 config_h.set_quoted('BUILD_CHANNEL', get_option('channel'))
 
 # ensure off_t is 64bit

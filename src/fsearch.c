@@ -88,9 +88,9 @@ struct _FsearchApplication {
     uint32_t num_folders;
 };
 
-static const char *fsearch_bus_name = "io.github.cboxdoerfer.FSearch";
-static const char *fsearch_db_worker_bus_name = "io.github.cboxdoerfer.FSearchDatabaseWorker";
-static const char *fsearch_object_path = "/io/github/cboxdoerfer/FSearch";
+static const char *fsearch_bus_name = APP_ID;
+static const char *fsearch_db_worker_bus_name = APP_ID "DatabaseWorker";
+static const char *fsearch_object_path = APP_DBUS_PATH;
 
 G_DEFINE_TYPE(FsearchApplication, fsearch_application, GTK_TYPE_APPLICATION)
 
@@ -99,7 +99,7 @@ on_thumbnail_cleanup_timeout(gpointer user_data);
 
 static char *
 get_search_history_path(void) {
-    return g_build_filename(g_get_user_state_dir(), "fsearch", "search_history", NULL);
+    return g_build_filename(g_get_user_state_dir(), APP_FOLDER_NAME, "search_history", NULL);
 }
 
 static void
@@ -155,13 +155,14 @@ show_url(FsearchApplication *self, const char *url) {
 }
 
 static void
-action_forum_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
-    show_url(app, "https://github.com/cboxdoerfer/fsearch/discussions/");
+action_original_website_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
+    show_url(app, ORIGINAL_WEBSITE);
 }
 
 static void
 action_bug_report_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
-    show_url(app, "https://github.com/cboxdoerfer/fsearch/issues/");
+    // FSearch Everything's own issue tracker: problems with it don't belong to the FSearch project
+    show_url(app, PACKAGE_WEBSITE "/issues");
 }
 
 static void
@@ -181,7 +182,7 @@ action_online_help_activated(GSimpleAction *action, GVariant *parameter, gpointe
 
 static void
 action_help_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
-    show_url(app, "help:fsearch");
+    show_url(app, "help:" APP_FOLDER_NAME);
 }
 
 static void
@@ -193,24 +194,29 @@ action_about_activated(GSimpleAction *action, GVariant *parameter, gpointer app)
     }
 
     g_autoptr(GString) version = get_application_version();
+    // FSearch's author comes first: FSearch Everything is his work with additions
+    const char *authors[] = {"Christian Boxdörfer (FSearch)", "aquinox (FSearch Everything)", NULL};
 
     gtk_show_about_dialog(GTK_WINDOW(window),
                           "program-name",
                           PACKAGE_NAME,
                           "logo-icon-name",
-                          "io.github.cboxdoerfer.FSearch",
+                          APP_ID,
                           "license-type",
                           GTK_LICENSE_GPL_2_0,
                           "copyright",
-                          "Christian Boxdörfer",
+                          "© Christian Boxdörfer (FSearch)\n© aquinox (FSearch Everything)",
+                          "authors",
+                          authors,
                           "website",
-                          "https://github.com/cboxdoerfer/fsearch",
+                          PACKAGE_WEBSITE,
                           "version",
                           version->str,
                           "translator-credits",
                           _("translator-credits"),
                           "comments",
-                          _("A search utility focusing on performance and advanced features"),
+                          _("Based on FSearch by Christian Boxdörfer, with thumbnails, Everything's search syntax and "
+                            "quick rescans added. Not made or supported by the FSearch author."),
                           NULL);
 }
 
@@ -690,7 +696,7 @@ fsearch_application_startup(GApplication *app) {
         config_load_default(self->config);
     }
 
-    g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), "fsearch", "fsearch.db", NULL);
+    g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), APP_FOLDER_NAME, "fsearch.db", NULL);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
     self->db = fsearch_database_new(g_steal_pointer(&db_file), self->config->includes, self->config->excludes);
     self->db_state = FSEARCH_DATABASE_STATE_IDLE;
@@ -772,7 +778,7 @@ static GActionEntry fsearch_app_entries[] = {
     {"donate_paypal", action_donate_paypal_activated, NULL, NULL, NULL},
     {"donate_github", action_donate_github_activated, NULL, NULL, NULL},
     {"bug_report", action_bug_report_activated, NULL, NULL, NULL},
-    {"forum", action_forum_activated, NULL, NULL, NULL},
+    {"original_website", action_original_website_activated, NULL, NULL, NULL},
     {"update_database", action_update_database_activated, NULL, NULL, NULL},
     {"cancel_update_database", action_cancel_update_database_activated, NULL, NULL, NULL},
     {"mount_all_drives", action_mount_all_drives_activated, NULL, NULL, NULL},
@@ -1022,7 +1028,7 @@ database_scan_in_local_instance() {
     fsearch_file_utils_init_data_dir_path(data_dir, sizeof(data_dir));
     fsearch_file_utils_create_dir(data_dir);
 
-    g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), "fsearch", "fsearch.db", NULL);
+    g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), APP_FOLDER_NAME, "fsearch.db", NULL);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
     g_autoptr(FsearchDatabase) db = fsearch_database_new(g_steal_pointer(&db_file), config->includes, config->excludes);
     FsearchResult result = fsearch_database_rescan_blocking(db);
@@ -1070,7 +1076,7 @@ fsearch_application_handle_local_options(GApplication *application, GVariantDict
     }
     if (g_variant_dict_contains(options, "version")) {
         g_autoptr(GString) version = get_application_version();
-        g_print("FSearch %s\n", version->str);
+        g_print(PACKAGE_NAME " %s\n", version->str);
         return 0;
     }
 
@@ -1249,9 +1255,9 @@ show_background_hint_once(FsearchApplication *self) {
     g_key_file_set_boolean(key_file, "State", "background_hint_shown", TRUE);
     g_key_file_save_to_file(key_file, state_file, NULL);
 
-    g_autoptr(GNotification) notification = g_notification_new(_("FSearch keeps running in the background"));
+    g_autoptr(GNotification) notification = g_notification_new(_("FSearch Everything keeps running in the background"));
     g_notification_set_body(notification,
-                            _("Your search database stays up to date and FSearch opens instantly next time. "
+                            _("Your search database stays up to date and FSearch Everything opens instantly next time. "
                               "To stop it completely, use Quit (Ctrl+Q). You can change this in Preferences."));
     g_application_send_notification(G_APPLICATION(self), "fsearch-background-hint", notification);
 }
@@ -1270,7 +1276,7 @@ char *
 fsearch_application_get_database_file_path() {
     GString *file_path = g_string_new(g_get_user_data_dir());
     g_string_append_c(file_path, G_DIR_SEPARATOR);
-    g_string_append(file_path, "fsearch");
+    g_string_append(file_path, APP_FOLDER_NAME);
     g_string_append_c(file_path, G_DIR_SEPARATOR);
     g_string_append(file_path, "fsearch.db");
 
@@ -1281,7 +1287,7 @@ char *
 fsearch_application_get_database_dir() {
     GString *db_dir = g_string_new(g_get_user_data_dir());
     g_string_append_c(db_dir, G_DIR_SEPARATOR);
-    g_string_append(db_dir, "fsearch");
+    g_string_append(db_dir, APP_FOLDER_NAME);
     return g_string_free(db_dir, FALSE);
 }
 
