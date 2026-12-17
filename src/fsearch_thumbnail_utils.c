@@ -5,6 +5,7 @@
 #endif
 
 #include "fsearch_thumbnail_utils.h"
+#include "fsearch_jpeg_decoder.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -23,6 +24,8 @@
 #define MAX_FULL_DECODE_PIXELS (64 * 1000 * 1000)
 // Embedded previews bigger than this are ignored
 #define MAX_PREVIEW_BYTES (64 * 1024 * 1024)
+// JPEG files bigger than this get no thumbnail
+#define MAX_JPEG_BYTES (128 * 1024 * 1024)
 
 int
 fsearch_thumbnail_size_for_pixels(int pixels) {
@@ -118,6 +121,73 @@ apply_orientation(GdkPixbuf *pixbuf, int orientation) {
     default:
         return g_object_ref(pixbuf);
     }
+}
+
+// JPEG data decoded by the sandboxed JPEG helper, made to fit `size` and turned upright (an orientation in the data
+// wins over `orientation`). Returns false when the helper can't be used here, so the caller decodes the data the usual
+// way; otherwise *pixbuf is the thumbnail, or NULL with the error set.
+static bool
+decode_jpeg_data(const uint8_t *data, size_t length, int size, int orientation, GdkPixbuf **pixbuf, GError **error) {
+    *pixbuf = NULL;
+    g_autoptr(GdkPixbuf) decoded = NULL;
+    int data_orientation = 0;
+    switch (fsearch_jpeg_decode(data, length, size, &decoded, &data_orientation, error)) {
+    case FSEARCH_JPEG_DECODE_UNAVAILABLE:
+        return false;
+    case FSEARCH_JPEG_DECODE_FAILED:
+        return true;
+    case FSEARCH_JPEG_DECODE_OK:
+        break;
+    }
+    g_autoptr(GdkPixbuf) scaled = fsearch_thumbnail_scale_to_fit(decoded, size, false);
+    *pixbuf = apply_orientation(scaled, data_orientation > 1 ? data_orientation : orientation);
+    return true;
+}
+
+// A JPEG file, through the JPEG helper. Returns false when it's no JPEG or the helper can't be used, so the caller
+// decodes it the usual way.
+static bool
+load_jpeg_file(const char *path, int size, GdkPixbuf **pixbuf, GError **error) {
+    const int fd = g_open(path, O_RDONLY | O_CLOEXEC, 0);
+    if (fd < 0) {
+        return false;
+    }
+    struct stat st;
+    uint8_t signature[2];
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < (goffset)sizeof(signature)
+        || read(fd, signature, sizeof(signature)) != (ssize_t)sizeof(signature)
+        || !fsearch_jpeg_is_jpeg(signature, sizeof(signature))) {
+        close(fd);
+        return false;
+    }
+    if (st.st_size > MAX_JPEG_BYTES) {
+        close(fd);
+        *pixbuf = NULL;
+        g_set_error(error, GDK_PIXBUF_ERROR, GDK_PIXBUF_ERROR_INSUFFICIENT_MEMORY, "Image too big for a thumbnail");
+        return true;
+    }
+    const size_t capacity = (size_t)st.st_size;
+    g_autofree uint8_t *data = g_try_malloc(capacity);
+    if (!data) {
+        close(fd);
+        *pixbuf = NULL;
+        g_set_error(error, GDK_PIXBUF_ERROR, GDK_PIXBUF_ERROR_INSUFFICIENT_MEMORY, "Not enough memory");
+        return true;
+    }
+    memcpy(data, signature, sizeof(signature));
+    size_t length = sizeof(signature);
+    while (length < capacity) {
+        const ssize_t n = read(fd, data + length, capacity - length);
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n <= 0) {
+            break;
+        }
+        length += (size_t)n;
+    }
+    close(fd);
+    return decode_jpeg_data(data, length, size, 1, pixbuf, error);
 }
 
 static void
@@ -617,6 +687,10 @@ decode_candidate(TiffReader *r, PreviewCandidate *c, int size, int orientation, 
 
     g_autoptr(GdkPixbuf) pixbuf = NULL;
     if (c->kind == PREVIEW_JPEG) {
+        GdkPixbuf *thumbnail = NULL;
+        if (decode_jpeg_data(data, c->length, size, orientation, &thumbnail, error)) {
+            return thumbnail;
+        }
         g_autoptr(GdkPixbufLoader) loader = new_scaling_loader("jpeg", size, error);
         if (!loader) {
             return NULL;
@@ -693,6 +767,12 @@ fsearch_thumbnail_load_raw_preview(const char *path, int size, GError **error) {
 GdkPixbuf *
 fsearch_thumbnail_load_image(const char *path, int size, GError **error) {
     g_return_val_if_fail(path, NULL);
+
+    // Photos are mostly JPEGs: those go to the sandboxed helper, which also reads them at a reduced size
+    GdkPixbuf *jpeg = NULL;
+    if (load_jpeg_file(path, size, &jpeg, error)) {
+        return jpeg;
+    }
 
     int width = 0;
     int height = 0;

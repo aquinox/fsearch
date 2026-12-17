@@ -86,7 +86,9 @@ test_take_over(void) {
     g_autoptr(GKeyFile) autostart = g_key_file_new();
     g_assert_true(g_key_file_load_from_file(autostart, new_autostart, G_KEY_FILE_NONE, NULL));
     g_autofree char *exec = g_key_file_get_string(autostart, "Desktop Entry", "Exec", NULL);
-    g_assert_cmpstr(exec, ==, APP_BINARY_NAME " --background");
+    // with the full path when FSearch Everything is installed on the machine running the test
+    g_assert_true(g_str_has_suffix(exec, APP_BINARY_NAME " --background"));
+    g_assert_true(g_strcmp0(exec, APP_BINARY_NAME " --background") == 0 || g_str_has_prefix(exec, "/"));
 
     // Only once: later changes to FSearch's settings aren't copied again
     write_file(old_config, "[Interface]\nview_mode=0\n");

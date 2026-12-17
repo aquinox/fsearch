@@ -124,6 +124,7 @@ libfsearch_core_dep = declare_dependency(
 
 # Thumbnails: needs gdk-pixbuf and cairo, but no GTK, so it can be tested on its own
 libfsearch_thumbnail_sources = [
+    'fsearch_jpeg_decoder.c',
     'fsearch_thumbnail_cache.c',
     'fsearch_thumbnail_loader.c',
     'fsearch_thumbnail_utils.c',
@@ -173,6 +174,19 @@ fsearch = executable('fsearch-everything', 'main.c',
     include_directories: fsearch_include_dirs,
     dependencies: libfsearch_dep,
     install: true,
+)
+
+# Decodes JPEGs for thumbnails in a process that locks itself down with seccomp. It never runs under a sanitizer:
+# the sanitizer runtime needs system calls the filter doesn't allow.
+jpeg_helper = executable('fsearch-everything-jpeg-helper', 'fsearch_jpeg_helper.c',
+    dependencies: [
+        dependency('libjpeg'),
+        dependency('libseccomp', version: '>= 2.4'),
+    ],
+    c_args: ['-fno-sanitize=all'],
+    link_args: ['-fno-sanitize=all'],
+    install: true,
+    install_dir: get_option('libexecdir'),
 )
 
 subdir('tests')

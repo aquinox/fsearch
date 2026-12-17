@@ -96,6 +96,9 @@ config_h.set_quoted('FSEARCH_APP_ID', 'io.github.cboxdoerfer.FSearch')
 config_h.set_quoted('PACKAGE_ICON_NAME', app_id)
 config_h.set_quoted('PACKAGE_NAME', 'FSearch Everything')
 config_h.set_quoted('BUILD_CHANNEL', get_option('channel'))
+# Decodes JPEGs for thumbnails in a locked-down process (src/fsearch_jpeg_helper.c)
+config_h.set_quoted('FSEARCH_JPEG_HELPER_PATH',
+                    join_paths(get_option('prefix'), get_option('libexecdir'), 'fsearch-everything-jpeg-helper'))
 
 # ensure off_t is 64bit
 add_project_arguments('-DHAVE_CONFIG_H', '-D_FILE_OFFSET_BITS=64', '-D_GNU_SOURCE', language : 'c')

@@ -54,6 +54,11 @@
     <content_rating type="oars-1.1" />
     <launchable type="desktop-id">io.github.aquinox.FSearchEverything.desktop</launchable>
     <releases>
+        <release date="2026-12-17" version="0.3+aquinox9">
+            <description>
+                <p>JPEG photos are read for thumbnails by a small helper program that can't open files, start programs or use the network, so a malicious JPEG can't reach your files. It reads big photos at a reduced size, which keeps thumbnails fast, also on Ubuntu 26.04 and Linux Mint 27.</p>
+            </description>
+        </release>
         <release date="2026-12-17" version="0.3+aquinox8">
             <description>
                 <p>First release as FSearch Everything (before: an unofficial FSearch build)</p>

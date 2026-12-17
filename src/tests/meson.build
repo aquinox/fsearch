@@ -16,6 +16,7 @@ test_drives = executable('test_drives', 'test_drives.c', dependencies : libfsear
 test_query_everything = executable('test_query_everything', 'test_query_everything.c', dependencies : libfsearch_core_dep)
 test_search_history = executable('test_search_history', 'test_search_history.c', dependencies : libfsearch_core_dep)
 test_thumbnails = executable('test_thumbnails', 'test_thumbnails.c', dependencies : libfsearch_thumbnail_dep)
+test_jpeg_helper = executable('test_jpeg_helper', 'test_jpeg_helper.c', dependencies : [libfsearch_thumbnail_dep, dependency('libjpeg')])
 test_migration = executable('test_migration', 'test_migration.c', dependencies : libfsearch_core_dep)
 
 test('test_database',
@@ -145,7 +146,29 @@ test('test_thumbnails',
      env : [
          'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
          'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
+         'FSEARCH_EVERYTHING_JPEG_HELPER=@0@'.format(jpeg_helper.full_path()),
      ],
+     depends : jpeg_helper,
+     timeout : 120,
+)
+# the same without the JPEG helper, as on a system that can't run it
+test('test_thumbnails_without_helper',
+     test_thumbnails,
+     env : [
+         'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
+         'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
+         'FSEARCH_EVERYTHING_JPEG_HELPER=/nonexistent/fsearch-everything-jpeg-helper',
+     ],
+     timeout : 120,
+)
+test('test_jpeg_helper',
+     test_jpeg_helper,
+     env : [
+         'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
+         'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
+         'FSEARCH_EVERYTHING_JPEG_HELPER=@0@'.format(jpeg_helper.full_path()),
+     ],
+     depends : jpeg_helper,
      timeout : 120,
 )
 test('test_migration',
