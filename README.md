@@ -11,11 +11,17 @@ underneath, consider [supporting Christian Boxdörfer](https://github.com/sponso
 
 ## Download
 
-Debian package for Ubuntu 24.04 / Linux Mint 22 on the [Releases](https://github.com/aquinox/fsearch-everything/releases)
-page.
+Debian packages are on the [Releases](https://github.com/aquinox/fsearch-everything/releases) page:
+
+- `fsearch-everything_..._mint22_amd64.deb` for Linux Mint 22 and Ubuntu 24.04
+- `fsearch-everything_..._mint27_amd64.deb` for Linux Mint 27 and Ubuntu 26.04
+
+Distributions based on these Ubuntu versions can use the same packages.
 
 - It installs as its own program, *FSearch Everything* (command `fsearch-everything`), next to the official FSearch.
-- On its first start it imports FSearch's settings, database and recent searches. FSearch itself is left as it is.
+  FSearch doesn't need to be installed.
+- On its first start it imports FSearch's settings, database and recent searches, if there are any. FSearch itself is
+  left as it is. Without them it starts with an empty database and an *Add folders* button.
 - It replaces the earlier unofficial `fsearch` builds from this repository (1:0.3+aquinox1 to 7). If one of those is
   running in the background, quit it with Ctrl+Q before installing.
 
@@ -74,7 +80,7 @@ meson compile -C build
 meson test -C build
 ```
 
-`dpkg-buildpackage -b -us -uc` builds the Debian package.
+`dpkg-buildpackage -b -us -uc` builds the Debian package for the system it runs on.
 
 ## License
 
